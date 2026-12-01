@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 74;
+const VERSAO = 76;
 let soMemoria = false;
 
 const VAZIO = {
@@ -548,7 +548,7 @@ const PISTAS = [
   [/lanche|comida|almo[cç]o|jantar|pizza|caf[eé]|restaurante/, 'Alimentação'],
   // v67 (25/11): o que se compra na rua, num balcão; antes caía sem categoria e picava a lista.
   [/pa[cç]oca|bolacha|chocolate|\bdoces?\b|sorvete|a[cç]a[ií]|refri/, 'Alimentação'],
-  [/gasolina|combust|posto|[aá]lcool|uber|[oô]nibus|moto\b|oficina|pneu|mec[aâ]nico/, 'Transporte'],
+  [/gasolina|combust|(^|[^m])posto|[aá]lcool|uber|[oô]nibus|moto\b|oficina|pneu|mec[aâ]nico/, 'Transporte'],
   [/farm[aá]cia|rem[eé]dio|m[eé]dico|dentista|consulta/, 'Saúde'],
   [/aluguel|condom[ií]nio|\bluz\b|energia|[aá]gua|internet|wi-?fi|\bg[aá]s\b/, 'Moradia'],
   [/escola|curso|faculdade|livro/, 'Educação'],
@@ -725,7 +725,7 @@ function classeCor(f) { return f ? ' cor-' + f : ''; }
 function iconeDoGasto(nome) {
   const t = String(nome).toLowerCase();
   const regras = [
-    [/mercado|feira|compras?\b|padaria|açougue/, 'mercado'], [/gasolina|combust|posto|álcool|alcool|transporte/, 'gasolina'],
+    [/mercado|feira|compras?\b|padaria|açougue/, 'mercado'], [/gasolina|combust|(^|[^m])posto|álcool|alcool|transporte/, 'gasolina'],
     [/farm[aá]cia|rem[eé]dio|sa[uú]de/, 'farmacia'], [/lanche|comida|almo[cç]o|jantar|pizza|caf[eé]|alimenta/, 'lanche'],
     [/internet|wi-?fi/, 'internet'], [/\bluz\b|energia/, 'luz'], [/[aá]gua/, 'agua'], [/aluguel|condom[ií]nio|moradia|contas fixas/, 'casa'],
     [/celular|telefone/, 'celular'], [/emprest|devolvi|peguei|recebi/, 'pessoa']
@@ -4291,7 +4291,7 @@ function editarConta(ref) {
     camposDivisao(c) +
     campoDono('c-dono', c.vaga || minhaVaga()) +
     botaoAgenda(linkAgendaConta(c)) +
-    botaoApagar('apagar-conta', c.id, 'Apagar esta conta'),
+    botaoApagar('apagar-conta-fixa', c.id, 'Apagar esta conta'),
     function () {
       const nome = document.getElementById('c-nome').value.trim();
       const div = lerDivisao();
@@ -4831,7 +4831,7 @@ document.addEventListener('click', function (ev) {
       refData = null;
       return desenhar();
     case 'editar-conta':    return editarConta(ref);
-    case 'apagar-conta':    return comDesfazer('Conta apagada', function () { removerConta(ref); });
+    case 'apagar-conta-fixa': return comDesfazer('Conta apagada', function () { removerConta(ref); });
     case 'editar-emprestimo': return editarEmprestimo(ref);
     case 'apagar-emprestimo': return comDesfazer('Empréstimo apagado', function () { removerEmprestimo(ref); });
     case 'reabrir':
