@@ -3,7 +3,7 @@
    versao nova chega sem ficar presa numa cache velha, e um aparelho sem sinal
    abre com a ultima que viu. */
 
-const CACHE = 'vero-v76';
+const CACHE = 'vero-v77';
 const BASE = ['./', './index.html', './estilo.css', './app.js', './sync.js', './rede.js', './manifest.webmanifest', './icone.svg', './icone-192.png', './icone-512.png'];
 const BIBLIOTECA = 'https://cdn.jsdelivr.net/npm/@supabase/';
 
@@ -36,7 +36,8 @@ self.addEventListener('fetch', function (ev) {
       return r;
     }).catch(function () {
       return caches.match(ev.request).then(function (r) {
-        return r || caches.match('./index.html');
+        // v77: devolver a página no lugar de um .js ou .css quebrava o app em vez de só faltar a internet
+        return r || (ev.request.mode === 'navigate' ? caches.match('./index.html') : Response.error());
       });
     })
   );

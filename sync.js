@@ -39,13 +39,13 @@
   const TABELAS = Object.keys(CAMPOS);
 
   function ler(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-  function gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* segue em memória */ } }
+  function gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; /* segue em memória */ } }
 
   let sb = null, sessao = null, eu = ler(K_EU), espelho = ler(K_ESPELHO), fila = ler(K_FILA) || [];
   bancoTemDivisao = !!(eu && eu.temDivisao); bancoTemAgenda = !!(eu && eu.temAgenda); bancoTemMarcas = !!(eu && eu.temMarcas);
   let enviando = false, enviados = 0, recusados = 0, semRede = false, puxando = false, repuxar = false;
   let relerNoFim = false, relogioFila = null, relogioPuxar = null, canal = null, nomes = {}, codigo = eu ? eu.codigo : null;
-  let nomesVaga = (eu && eu.nomesVaga) || {}, decidirLocal = null, bancoTemDesde = false;
+  let nomesVaga = (eu && eu.nomesVaga) || {}, decidirLocal = null, bancoTemDesde = !!(eu && eu.temDesde);
   /* ⭐ Carteiras (03/11, Vero para muita gente): "de quem são os números" deixou de ser duas
      vagas fixas. Cada pessoa nasce com a sua, e qualquer um cria outras (Casa, Moto, Pix).
      Uma carteira privada só existe para quem a criou: a RLS esconde-a, e o que está nela. */
@@ -153,7 +153,7 @@
       // Espelho gravado por uma versão anterior não tem as tabelas novas.
       const A = antes[t] || {}, D = depois[t] || {};
       for (const k of Object.keys(D)) {
-        if (JSON.stringify(D[k]) !== JSON.stringify(A[k])) ops.push({ op: 'poe', t: t, k: k, linha: D[k] });
+        if (JSON.stringify(D[k]) !== JSON.stringify(A[k])) ops.push({ op: 'poe', t: t, k: k, linha: D[k], base: A[k] || null });
       }
       for (const k of Object.keys(A)) {
         if (!D[k]) ops.push({ op: 'tira', t: t, k: k, linha: A[k] });
@@ -164,13 +164,44 @@
 
   // ── fila de envio ─────────────────────────────────────────────────────────
 
+  /* v77 · DUAS JANELAS: cada janela guardava a fila a partir da sua memória, e a última apagava da
+     fila o que a outra tinha anotado sem internet. Agora relê a fila do aparelho antes de gravar. */
+  let filaSalva = true;
+  function filaDoAparelho() {
+    if (!filaSalva) return fila;   // sem espaço para gravar: a da memória é a mais nova
+    const g = ler(K_FILA);
+    return Array.isArray(g) ? g : fila;
+  }
   function enfileirar(ops) {
+    fila = filaDoAparelho();
     for (const op of ops) {
+      const velha = fila.find(function (x) { return x.t === op.t && x.k === op.k; });
+      // Edições seguidas comparam com a primeira base; o que ainda não subiu continua sendo criação.
+      if (op.op === 'poe' && velha && velha.op === 'poe') op.base = velha.base;
       // A última escrita da mesma linha substitui a que ainda não foi enviada.
       fila = fila.filter(function (x) { return !(x.t === op.t && x.k === op.k); });
       fila.push(op);
     }
-    gravar(K_FILA, fila);
+    filaSalva = gravar(K_FILA, fila);
+  }
+  /* v77 · SÓ O QUE MUDOU: antes subia a linha inteira, com o que este aparelho sabia dos outros campos.
+     Mudar o dia de uma conta sem internet apagava a marca que a outra pessoa tinha feito nela, e
+     editar algo que ela apagou trazia de volta. `base` é a linha antes da edição; sem base, é criação. */
+  function ehEdicao(op) { return op.op === 'poe' && !!op.base && op.t !== 'categorias'; }
+  function camposMudados(op) {
+    const m = {};
+    Object.keys(op.linha).forEach(function (c) {
+      const antes = op.base[c] === undefined ? null : op.base[c];
+      if (JSON.stringify(op.linha[c]) !== JSON.stringify(antes)) m[c] = op.linha[c];
+    });
+    return m;
+  }
+  function aplicarOp(d, op) {
+    if (!d[op.t]) return;
+    if (op.op === 'tira') delete d[op.t][op.k];
+    else if (!ehEdicao(op)) d[op.t][op.k] = op.linha;
+    else if (d[op.t][op.k]) d[op.t][op.k] = Object.assign({}, d[op.t][op.k], camposMudados(op));
+    // Edição de algo que o banco já não tem: a outra pessoa apagou, e não volta.
   }
 
   window.veroAoGuardar = function () {
@@ -181,15 +212,72 @@
     if (!bancoTemAgenda) novo.agenda = {};
     const ops = diferenca(espelho, novo);
     if (!ops.length) return;
-    espelho = novo;
-    gravar(K_ESPELHO, espelho);
+    // v77: a fila antes do espelho. Se a fila não couber no aparelho, o espelho guardado fica o antigo, e
+    // a diferença é refeita ao abrir; ao contrário, o registro parecia enviado e nunca subia.
     enfileirar(ops);
+    espelho = novo;
+    if (filaSalva) gravar(K_ESPELHO, espelho);
+    // Sem espaço para a fila, o que for apagado sem internet pode voltar ao abrir de novo: avisar, em vez de calar.
+    else oferecerDesfazer('Este aparelho está sem espaço para guardar o que falta enviar. Baixe uma cópia em Configurações.', null);
     drenar();
   };
 
+  /* v77 (01/12) · SUMIR NÃO É APAGAR. Quem apaga de propósito tira do estado e do espelho no mesmo
+     salvamento (e a ordem já está na fila). Então, ao ABRIR, o que está no espelho e falta no estado
+     só pode ter se perdido neste aparelho: dados ilegíveis, apagados pelo navegador ou de uma
+     gravação antiga. Antes isso virava exclusão, e o próximo salvamento apagava a casa inteira no
+     banco. Agora volta do espelho. Prova: provas/prova-sync-nao-apaga.js */
+  function devolverOQueSumiu() {
+    if (!eu || !espelho) return false;
+    const d = linhasDe(S), autores = {};
+    let voltou = 0;
+    for (const t of TABELAS) {
+      if (t === 'agenda' && !bancoTemAgenda) continue;
+      const E = espelho[t] || {};
+      for (const k of Object.keys(E)) if (!d[t][k]) { d[t][k] = E[k]; voltou++; }
+    }
+    // O que ainda está na fila também vale: outra janela pode ter salvo por cima do estado.
+    fila = filaDoAparelho();
+    for (const op of fila) {
+      if (!d[op.t] || (op.t === 'agenda' && !bancoTemAgenda)) continue;
+      const E = espelho[op.t] || (espelho[op.t] = {});
+      if (op.op === 'tira') { if (d[op.t][op.k]) { delete d[op.t][op.k]; voltou++; } delete E[op.k]; }
+      else if (!d[op.t][op.k]) { d[op.t][op.k] = op.linha; E[op.k] = op.linha; voltou++; }
+    }
+    // O original ilegível fica guardado à parte antes de este aparelho voltar a salvar.
+    let guardou = true;
+    if (soMemoria) {
+      guardou = false;
+      try {
+        const bruto = localStorage.getItem(CHAVE);
+        if (bruto) { localStorage.setItem(CHAVE + '.ilegivel', bruto); guardou = localStorage.getItem(CHAVE + '.ilegivel') === bruto; }
+      } catch (e) { /* sem espaço para guardar o original: segue só em memória, e o app avisa */ }
+    }
+    if (!voltou && !(soMemoria && guardou)) return false;
+    S.lancamentos.forEach(function (l) { autores[l.id] = l.autor || null; });
+    S = estadoDe(d, autores, S.config);
+    if (guardou) soMemoria = false;
+    return true;
+  }
+  if (devolverOQueSumiu()) { guardar(); desenhar(); }
+
+  /* v77 · outra janela deste navegador salvou: esta passa a usar os mesmos dados, em vez de gravar os
+     antigos por cima. Se a outra saiu da conta ou entrou noutra, recarrega. */
+  window.addEventListener('storage', function (ev) {
+    if (ev.key !== CHAVE || !ev.newValue) return;
+    const e2 = ler(K_EU), mudou = !!eu !== !!e2 || (eu && e2 && (eu.uid !== e2.uid || eu.casa !== e2.casa));
+    if (mudou) { if (location.reload) location.reload(); return; }
+    const s = ler(CHAVE);
+    if (!s || typeof s !== 'object' || ['lancamentos', 'contas', 'emprestimos', 'categorias', 'agenda'].some(function (k) { return s[k] !== undefined && !Array.isArray(s[k]); })) return;
+    S = estrutura(s);
+    if (eu) { espelho = ler(K_ESPELHO); devolverOQueSumiu(); }
+    ultimoDesfazer = null; esconderDesfazer();
+    redesenhar();
+  });
+
   function enviar(op) {
     if (op.op === 'poe') {
-      const linha = Object.assign({}, op.linha, { casa_id: eu.casa });
+      const edicao = ehEdicao(op), linha = edicao ? camposMudados(op) : Object.assign({}, op.linha, { casa_id: eu.casa });
       // ⚠️ Aparelho que ainda não leu o `desde` não pode apagar o que o banco já sabe, e
       // banco sem a coluna recusaria a linha inteira: a conta nova se perdia.
       if (op.t === 'fixas' && (!linha.desde || !bancoTemDesde)) delete linha.desde;
@@ -198,6 +286,7 @@
       if (op.t === 'fixas') DIVISAO.forEach(function (k) { if (linha[k] === null || !bancoTemDivisao) delete linha[k]; });
       if (op.t === 'agenda' && !bancoTemAgenda) return Promise.resolve({ error: null, status: 200 });
       if (op.t === 'lancamentos' && !bancoTemMarcas) MARCAS.forEach(function (k) { delete linha[k]; });
+      if (edicao) return Object.keys(linha).length ? sb.from(op.t).update(linha).eq('casa_id', eu.casa).eq('id', op.k) : Promise.resolve({ error: null, status: 200 });
       return sb.from(op.t).upsert(linha,
         op.t === 'categorias' ? { onConflict: 'casa_id,tipo,nome' } : undefined);
     }
@@ -211,12 +300,14 @@
     return !status || status >= 500 || status === 401 || status === 408 || status === 429;
   }
 
+  let recentes = [];   // o que subiu desde que a leitura começou
   async function drenar() {
     if (enviando || !eu || !sb) return;
     clearTimeout(relogioFila);
+    fila = filaDoAparelho();
     if (!fila.length) return;
     enviando = true;
-    const op = fila[0];
+    const op = fila[0], enviada = JSON.stringify(op);
     let res;
     try { res = await enviar(op); } catch (e) { res = { error: e }; }
     enviando = false;
@@ -226,9 +317,10 @@
       redesenhar();
       return;
     }
-    if (res.error) { recusados++; relerNoFim = true; }
-    fila = fila.filter(function (x) { return x !== op; });
-    gravar(K_FILA, fila);
+    if (res.error) { recusados++; relerNoFim = true; } else recentes.push(op);
+    // Compara o conteúdo: se a linha mudou enquanto subia, a versão nova continua na fila.
+    fila = filaDoAparelho().filter(function (x) { return JSON.stringify(x) !== enviada; });
+    filaSalva = gravar(K_FILA, fila);
     enviados++;
     semRede = false;
     if (fila.length) return drenar();
@@ -244,7 +336,7 @@
     const linhas = [];
     // O servidor entrega no máximo 1000 linhas por pedido.
     for (let de = 0; ; de += 1000) {
-      const r = await sb.from(t).select('*').eq('casa_id', eu.casa).range(de, de + 999);
+      const r = await sb.from(t).select('*').eq('casa_id', eu.casa).order(t === 'categorias' ? 'nome' : 'id').range(de, de + 999);   // v77: sem ordem, uma página podia pular linhas
       if (r.error) throw Object.assign(new Error(r.error.message || 'erro'), { status: r.status });
       linhas.push.apply(linhas, r.data);
       if (r.data.length < 1000) return linhas;
@@ -261,6 +353,10 @@
     if (provaMarcas.error && !vaiPassar(provaMarcas.status)) bancoTemMarcas = false;
     else if (provaMarcas.error) throw provaMarcas.error;
     else bancoTemMarcas = true;
+    // v77: antes só se descobria lendo uma conta. Numa casa sem contas, a primeira subia sem o mês em que começa.
+    const provaDesde = await sb.from('fixas').select('id,desde').eq('casa_id', eu.casa).range(0, 0);
+    if (provaDesde.error && vaiPassar(provaDesde.status)) throw provaDesde.error;
+    bancoTemDesde = !provaDesde.error;
     for (const t of TABELAS) {
       let linhas;
       try { linhas = await lerTabela(t); } catch (e) {
@@ -270,7 +366,6 @@
       }
       if (t === 'agenda') bancoTemAgenda = true;
       for (const r of linhas) {
-        if (t === 'fixas') bancoTemDesde = 'desde' in r;
         const k = t === 'categorias' ? r.tipo + '|' + r.nome : r.id;
         d[t][k] = canon(t, r);
         if (t === 'lancamentos') {
@@ -291,10 +386,14 @@
       // Se algo foi enviado enquanto se lia, a leitura já nasceu velha.
       for (let volta = 0; volta < 3; volta++) {
         antes = enviados;
+        recentes = [];
         lido = await lerTudo();
         if (antes === enviados) break;
       }
       const mem = await sb.from('membros').select('user_id,nome,vaga,papel').eq('casa_id', eu.casa);
+      // v77: com a sessão vencida, o banco responde listas vazias sem dar erro. Quem está na casa sempre
+      // se vê entre os membros; se não se vê, esta leitura não pode esvaziar a tela.
+      if (!mem.error && !(mem.data || []).some(function (m) { return m.user_id === eu.uid; })) throw new Error('leitura sem a própria pessoa');
       if (!mem.error) {
         nomes = {};
         nomesVaga = {};
@@ -342,14 +441,14 @@
         });
         if (sobe.length) enfileirar(sobe);
       }
+      if (eu.temDesde !== bancoTemDesde) { eu.temDesde = bancoTemDesde; gravar(K_EU, eu); }
       if (eu.temDivisao !== bancoTemDivisao || eu.temAgenda !== bancoTemAgenda || eu.temMarcas !== bancoTemMarcas) {
         eu.temDivisao = bancoTemDivisao; eu.temAgenda = bancoTemAgenda; eu.temMarcas = bancoTemMarcas;
         gravar(K_EU, eu);
       }
-      for (const op of fila) {
-        if (!lido.d[op.t]) continue;
-        if (op.op === 'poe') lido.d[op.t][op.k] = op.linha; else delete lido.d[op.t][op.k];
-      }
+      // v77: também o que subiu depois da leitura das tabelas (a leitura não o tem, e a fila já não o tem)
+      fila = filaDoAparelho();
+      for (const op of recentes.concat(fila)) aplicarOp(lido.d, op);
       espelho = lido.d;
       gravar(K_ESPELHO, espelho);
       S = estadoDe(espelho, lido.autores, S.config);
@@ -411,7 +510,7 @@
       gravar(K_ESPELHO, null); gravar(K_FILA, []);
     }
     eu = { uid: user.id, casa: r.data[0].casa_id, vaga: r.data[0].vaga, codigo: codigo,
-      carteiras: carteiras, pessoas: pessoas, nomesVaga: nomesVaga, temDivisao: bancoTemDivisao, temAgenda: bancoTemAgenda, temMarcas: bancoTemMarcas };
+      carteiras: carteiras, pessoas: pessoas, nomesVaga: nomesVaga, temDivisao: bancoTemDivisao, temAgenda: bancoTemAgenda, temMarcas: bancoTemMarcas, temDesde: bancoTemDesde };
     gravar(K_EU, eu);
     assinar();
     await puxar();
@@ -768,14 +867,26 @@
         '</div>';
       p.hidden = false;
       ligarRede(p);
-      decidirLocal = function (junta) {
+      decidirLocal = function (junta, jaBaixou) {
         decidirLocal = null;
-        if (!junta) guardarCopia();
+        if (!junta && !jaBaixou) guardarCopia();
         esconderPortao();
         acabar(junta);
       };
       document.getElementById('local-juntar').addEventListener('click', function () { decidirLocal(true); });
-      document.getElementById('local-fora').addEventListener('click', function () { decidirLocal(false); });
+      // v77: baixar e limpar no mesmo toque perdia os dados quando o navegador bloqueava o arquivo.
+      const fora = document.getElementById('local-fora');
+      let baixou = false;
+      fora.addEventListener('click', function () {
+        if (!baixou) {
+          baixou = true;
+          guardarCopia();
+          fora.textContent = 'Já guardei o arquivo: tirar deste aparelho';
+          oferecerDesfazer('Confira nos downloads se o arquivo que termina em .json está lá.', null);
+          return;
+        }
+        decidirLocal(false, true);
+      });
     });
   }
 
