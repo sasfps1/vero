@@ -107,6 +107,18 @@ svg.traco { width: 20px; height: 20px; display: block; flex: none; fill: none; s
 
 html { -webkit-text-size-adjust: 100%; }
 
+/* v78: no celular, dois toques rapidos (na calculadora, por exemplo) davam zoom, e depois
+   a tela ficava andando sob o dedo. "manipulation" tira o zoom de dois toques e deixa rolar
+   e o zoom de pinca (quem enxerga mal ainda pode ampliar). A pagina tambem nao anda mais
+   para o lado nem "quica" na borda. Fica no html porque o navegador vale para tudo abaixo. */
+html { touch-action: manipulation; overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; }
+/* No iPhone, tocar num campo com letra menor que 16px amplia a tela inteira e ela nao volta. */
+@media (max-width: 767px), (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
+/* Segurar uma tecla da calculadora nao seleciona o numero nem abre o menu de copiar. */
+.teclado button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
 body {
   background: var(--surface);
   color: var(--on-surface);
@@ -116,7 +128,7 @@ body {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   padding-bottom: 96px;           /* barra de navegacao, com o botao central */
-  overscroll-behavior-y: contain;
+  overscroll-behavior: none;
 }
 
 /* ── papeis tipograficos: tres, e so tres ───────────────────────────────── */
