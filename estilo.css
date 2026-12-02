@@ -2736,3 +2736,131 @@ body { background-color: var(--chao); }
 :root[data-tema="claro"] .mes-cal .sem { color: var(--on-surface-muted); }
 /* celular: "Entrou" e "Saiu" com valor grande saíam da caixa */
 @media (max-width: 430px) { .v3-dois > div { flex-direction: column; align-items: flex-start; gap: 1px; } }
+
+
+/* ── v79 · 02/12 · PEDIDOS DE SAS (análise em _propostas/2026-12-02-design-pedidos-sas/ANALISE.md) ──
+   (a) A borda flutuante vira regra: todo cartão tem a borda de 1px do herói (acento a 14%) e a
+       sombra de queda; só o herói tem o degradê. Três raios: 24 o cartão, 16 o que está dentro,
+       999 as pílulas. A moldura do PC continua.
+   (b) Topo: olho e engrenagem são círculos de 44px também no celular; a conta é pílula de 44px.
+       No celular o grupo da direita não depende da largura do título.
+   (e) O aviso de hoje e amanhã dentro do herói do Início.
+   (d) Aparência em Ajustes.
+   (f) No PC nenhum cartão rola por dentro: o cartão cresce e a página rola (dentro da moldura). */
+:root { --raio-cartao: 24px; --raio-dentro: 16px; --raio-pilula: 999px; }
+
+/* (a) cartões de primeiro nível: raio 24 */
+html body #tela .bloco, html body #tela .v2-heroi, html body #tela .v3-heroi, html body #tela .painel.v2 > .v2-lista { border-radius: var(--raio-cartao) !important; }
+/* noite: a linha de luz em gradiente (::after) dá lugar à borda do herói; a pedra e o grão ficam */
+html:not([data-tema="claro"]) body #tela .bloco:not(.he):not(.v2-heroi):not(.v3-heroi),
+html:not([data-tema="claro"]) body #tela .painel.v2 > .v2-lista {
+  border: 1px solid rgba(158, 197, 232, 0.14) !important;
+  box-shadow: inset 0 1px 0 rgba(242, 235, 210, 0.16), 0 12px 26px -8px rgba(2, 6, 23, 0.55) !important; }
+html:not([data-tema="claro"]) body #tela .bloco:not(.he):not(.v2-heroi):not(.v3-heroi)::after { display: none; }
+html:not([data-tema="claro"]) body #tela .painel.v2 > .v2-lista { background: linear-gradient(180deg, #0F1A36 0%, #0A1228 100%) !important; }
+/* dia: a mesma borda, na cor de acento do dia, e a mesma queda em navy */
+html[data-tema="claro"] body #tela .bloco:not(.he):not(.v2-heroi):not(.v3-heroi),
+html[data-tema="claro"] body #tela .painel.v2 > .v2-lista {
+  border: 1px solid rgba(23, 63, 150, 0.14) !important;
+  box-shadow: 0 1px 2px rgba(5, 17, 59, 0.06), 0 12px 26px -8px rgba(5, 17, 59, 0.22) !important; }
+html[data-tema="claro"] body #tela .painel.v2 > .v2-lista { background: var(--cartao-fundo) !important; }
+/* o herói: a mesma borda de 1px em todas as telas (no celular era 18%) */
+html body #tela .v2-heroi, html body #tela .v3-heroi, html body #tela .bloco.he { border: 1px solid rgba(158, 197, 232, 0.14) !important; }
+/* o que está dentro de um cartão: 16 */
+html body #tela .conta-ficha, html body #tela .pn-kpi, html body #tela .grade-cartoes > .linha, html body #tela .grade-cartoes > .pessoa-cartao,
+html body #tela .aviso:not(.sem-caixa), html body #tela .item:hover { border-radius: var(--raio-dentro) !important; }
+html body #tela .casa-gaveta { border-radius: var(--raio-cartao) !important; }
+/* pílulas de período do Painel (eram 18 por fora e 14 por dentro) e a lista de hoje dentro do cartão do PC */
+html body #tela .pn-pilulas, html body #tela .pn-pilulas button { border-radius: var(--raio-pilula) !important; }
+html body #tela .painel.v3 .v2-lista { border-radius: var(--raio-dentro) !important; }
+html[data-tema="claro"] body #tela .v2-atalho { border-radius: var(--raio-dentro) !important; }
+@media (min-width: 1180px) and (min-height: 600px) {
+  html body #tela .painel.v3 .v2-atalho { border-radius: var(--raio-dentro) !important; }
+}
+/* celular: as linhas de conta eram faixas de raio 0 separadas por fio; viram cartões de dentro (16), como no PC */
+@media (max-width: 1179px), (max-height: 599px) {
+  html body #tela .grade-cartoes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  html body #tela .grade-cartoes > .linha { border-top: 0 !important; border-radius: var(--raio-dentro) !important; background: rgba(var(--tinta-rgb), 0.05); padding: 12px 14px; }
+}
+
+/* (b) topo: uma família só, 44px de altura */
+html body header.topo .controle, html body header.topo .icone-topo { width: 44px !important; height: 44px !important; min-height: 44px !important; border-radius: 50% !important; padding: 0; }
+html body header.topo .seletor-conta { min-height: 44px; height: 44px; border-radius: var(--raio-pilula) !important; }
+/* sem casal o botão fica escondido (hidden) em todas as telas: no Início do celular uma regra antiga (body.rota-inicio) o reacendia */
+html body header.topo .seletor-conta[hidden] { display: none !important; }
+@media (max-width: 1179px), (max-height: 599px) {
+  /* o título ocupa o que sobra e corta com "…"; o grupo da direita fica sempre no mesmo lugar */
+  html body header.topo .topo-texto { flex: 1 1 0; min-width: 0; margin-right: 0; }
+  html body header.topo .topo-texto h1, html body header.topo .topo-texto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html body header.topo .seletor-conta { flex: none; margin: 0; }
+  html body header.topo .controles-topo { margin-left: 0; }
+}
+
+/* (e) o que vence ou acontece hoje e amanhã, dentro do herói (tinta creme sobre o azul) */
+.aviso-amanha { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
+.aa-linha { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 7px 12px; border-radius: var(--raio-dentro);
+  border: 1px solid rgba(158, 197, 232, 0.22); background: rgba(158, 197, 232, 0.10); color: #F2EBD2; font: inherit; font-size: 13.5px; line-height: 1.3;
+  text-align: left; text-decoration: none; cursor: pointer; }
+.aa-linha:hover { background: rgba(158, 197, 232, 0.16); }
+.aa-linha svg.traco { flex: none; width: 16px; height: 16px; color: #CFE6FA; }
+.aa-texto { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #DCE4F2; }
+.aa-texto b { color: #F2EBD2; font-weight: 700; }
+.aa-n { flex: none; padding: 2px 9px; border-radius: var(--raio-pilula); background: rgba(242, 235, 210, 0.14); color: #F2EBD2; font-size: 12.5px; font-weight: 700; }
+@media (min-width: 1180px) and (min-height: 600px) { .v3-heroi .aviso-amanha { margin: 8px 0 4px; } .v3-heroi .aa-linha { min-height: 34px; padding: 5px 12px; } }
+
+/* (d) Aparência: Automático · Dia · Noite */
+.ajuste-aparencia { flex-wrap: wrap; }
+.aparencia { display: flex; gap: 4px; padding: 4px; border-radius: var(--raio-pilula); background: rgba(var(--tinta-rgb), 0.06); box-shadow: inset 0 0 0 1px var(--outline); flex: none; }
+.aparencia-op { min-height: 38px; padding: 0 14px; border: 0; border-radius: var(--raio-pilula); background: none; color: var(--on-surface-muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.aparencia-op.activo { background: var(--creme); color: var(--sobre-creme); }
+
+/* (f) PC: nenhum cartão rola por dentro. A página (main, dentro da moldura) é que rola. */
+@media (min-width: 1180px) and (min-height: 600px) {
+  body:has(.painel.inicio.v3) main, body:has(.pn) main, body:has(.painel.gastos) main, body:has(.tela-grade.casa) main { overflow-y: auto !important; scrollbar-width: thin; scrollbar-color: rgba(var(--ac-rgb), 0.35) transparent; }
+  /* Início */
+  html body .painel.inicio.v3 { height: auto; grid-template-rows: auto auto; }
+  html body .painel.inicio.v3 .v3-esq { overflow: visible; grid-template-rows: auto auto auto; }
+  html body .painel.inicio.v3 .v3-dir { grid-template-rows: auto auto; }
+  html body .painel.inicio.v3 .bloco { min-height: auto; }
+  html body .painel.inicio.v3 .v3-hoje { overflow: visible; max-height: none; }
+  html body .painel.inicio.v3 .v3-hoje .v2-lista-cabeca { position: static; }
+  /* Painel */
+  html body .pn { height: auto; grid-template-rows: auto auto auto; }
+  html body .pn-grade { min-height: auto; grid-template-rows: auto auto !important; }
+  html body .pn-grade section.bloco { min-height: auto; }
+  html body .pn-grade .pn-metas .pn-metas-lista, html body .pn-grade .pn-tabela { max-height: none !important; overflow: visible !important; flex: none; }
+  html body .pn-grade .pn-r-svg { flex: 1 1 auto; min-height: 170px; height: auto; }
+  /* Gastos */
+  html body .painel.gastos { height: auto; grid-template-rows: auto auto auto; align-items: start; }
+  html body .painel.gastos > .bloco { min-height: auto; overflow: visible; }
+  html body .painel.gastos #lista-lanc, html body .painel.gastos .lista-pag { max-height: none !important; overflow: visible !important; }
+  /* Casa */
+  html body .tela-grade.casa { height: auto; overflow: visible !important; }
+}
+/* o "Ver todos" que só expande (Gastos no PC) */
+.ver-todos-nav { display: flex; justify-content: center; margin-top: 10px; }
+.ver-todos-lista { min-height: 40px; border-radius: var(--raio-pilula); }
+
+/* v79 · revisão de 02/12
+   (1) Contas no PC: sem a linha da Leitura o "Falta pagar" encolheu e a etiqueta que desce uma linha
+       (contas em dias vizinhos) saía cortada pela borda de baixo. A régua com "com-baixo" reserva
+       a altura dessa linha (a etiqueta desce 22px abaixo da régua) e o cartão cresce junto. */
+@media (min-width: 1180px) {
+  html body .tela-grade.contas .bloco.he > .v3-regua.so-pc.com-baixo, html body .v3-regua.so-pc.com-baixo { margin-bottom: 28px; }
+}
+/* (2) O aviso de hoje e amanhã: só o NOME encurta com "…"; o quando, o valor e o "+N" ficam inteiros. */
+.aa-texto { display: flex; align-items: baseline; gap: 0.3em; text-overflow: clip; }
+.aa-quando, .aa-valor { flex: none; white-space: nowrap; }
+.aa-nome { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (1b) achado na foto com nome longo, no mesmo cartão: o nome da etiqueta da régua encurta com "…"
+        (não cobre a etiqueta vizinha) e o valor da "Próxima a vencer" não quebra em duas linhas. */
+@media (min-width: 1180px) {
+  html body .v3-regua .rg-c b { max-width: 112px; overflow: hidden; text-overflow: ellipsis; }
+  html body .c-prox-linha b:last-child { flex: none; white-space: nowrap; }
+}
+
+/* v79 (ordem dele, 02/12 10h35): no celular o aviso de hoje e amanhã fica ABAIXO do "Sobrou hoje".
+   Cada linha vira uma faixa azul que flutua como o herói (mesmo fundo, borda e sombra), nos dois temas. */
+.aviso-amanha.aviso-fora { margin: 10px 0 0; gap: 8px; }
+html body #tela .aviso-fora .aa-linha { min-height: 44px; padding: 9px 14px; border-radius: var(--raio-dentro) !important;
+  background: var(--heroi-fundo); border: 1px solid rgba(158, 197, 232, 0.18); box-shadow: 0 10px 22px rgba(var(--sombra-rgb), 0.22); }
