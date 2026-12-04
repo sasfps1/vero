@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 79;
+const VERSAO = 80;
 let soMemoria = false;
 
 const VAZIO = {
@@ -533,7 +533,9 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 
 function rota() {
   const r = (location.hash || '#/inicio').replace('#/', '');
-  return ['inicio', 'painel', 'gastos', 'contas', 'pessoas', 'ajustes'].includes(r) ? r : 'inicio';
+  // v80 (02/12, decisão dele): Gastos fundiu no Painel. O endereço velho (#/gastos) abre o Painel.
+  if (r === 'gastos') return 'painel';
+  return ['inicio', 'painel', 'contas', 'pessoas', 'ajustes'].includes(r) ? r : 'inicio';
 }
 
 /* PARA ONDE FOI O DINHEIRO.
@@ -647,22 +649,30 @@ function categoriaDe(l) {
 function paraOndeFoi(mes) {
   return paraOndeEntre(mes + '-01', mes + '-' + p2(diasNoMes(mes)));
 }
+/* v80 (02/12, decisão dele: "Gastos funde no Painel"): UMA função responde "para onde foi".
+   Antes eram duas: esta (Gastos e Início) e gastosDoPeriodo (Painel), e os totais não batiam
+   num dia só (uma contava a conta fixa paga no dia, a outra não). Agora a regra é a do
+   resumoEntre e do calc(): num dia só a conta fixa fica fora; em qualquer período maior, conta.
+   Assim o "Saiu" do herói, a soma das categorias e o calc() são o mesmo número.
+   Devolve o total, a parte do gosto, as categorias (com vezes, gosto e as notas) e o índice. */
 function paraOndeEntre(de, ate) {
-  const porNome = {};
-  let total = 0;
+  const cats = {};
+  let total = 0, emocao = 0, semMarca = 0;
+  const umDia = de === ate;   // v67: a mesma regra do resumoEntre — num dia só, a conta fixa fica fora
   for (const l of lancamentosVistos()) {
     if (l.tipo !== 'saida' || l.data < de || l.data > ate) continue;
-    total += l.centavos;
-    // v67: sem categoria vai para "Sem categoria", como no Painel; a descrição nunca vira categoria.
-    const nome = categoriaDe(l) || 'Sem categoria';
-    const chave = nome.toLowerCase();
-    const g = porNome[chave] || (porNome[chave] = { nome: nome, centavos: 0, vezes: 0 });
-    g.centavos += l.centavos;
-    g.vezes++;
+    if (umDia && l.conta) continue;
+    // v67: sem categoria vai para "Sem categoria"; a descrição nunca vira categoria.
+    const nome = categoriaDe(l) || 'Sem categoria', k = nome.toLowerCase();
+    const g = cats[k] || (cats[k] = { nome: nome, centavos: 0, vezes: 0, emocao: 0, notas: {} });
+    g.centavos += l.centavos; g.vezes++; total += l.centavos;
+    if (naturezaDe(l) === 'emocao') { g.emocao += l.centavos; emocao += l.centavos; }
+    if (!l.natureza && !l.conta && !l.emprestimo) semMarca++;
+    const nt = String(l.nota || '').trim().toLowerCase();
+    if (nt) g.notas[nt] = (g.notas[nt] || 0) + l.centavos;
   }
-  const lista = Object.keys(porNome).map(function (k) { return porNome[k]; });
-  lista.sort(function (a, b) { return b.centavos - a.centavos; });
-  return { total: total, lista: lista };
+  const lista = Object.keys(cats).map(function (k) { return cats[k]; }).sort(function (a, b) { return b.centavos - a.centavos; });
+  return { total: total, emocao: emocao, semMarca: semMarca, lista: lista, por: cats };
 }
 
 // Ícones de traço, uma cor só. O emoji traz cor própria e o porteiro reprova.
@@ -739,21 +749,7 @@ function iconeDoGasto(nome) {
   return 'outros';
 }
 
-/** Medida de proporção em blocos rectangulares. */
-function medidaProporcao(parte, total) {
-  // ⚠️ Tinha um piso de `Math.max(1, ...)`: uma fatia de 2% acendia um bloco
-  // inteiro e lia-se como 8%. Uma medida que mente em baixo e pior que medida
-  // nenhuma. Sem piso, e so aparece a partir de 10% -- abaixo disso a
-  // percentagem escrita ja diz tudo e os blocos eram ruido.
-  const n = total > 0 ? Math.floor(parte / total * 12) : 0;
-  let html = '';
-  for (let i = 0; i < 12; i++) html += '<i class="' + (i < n ? 'passado' : 'futuro') + '"></i>';
-  return '<div class="medida fina">' + html + '</div>';
-}
-
-/* O período da tela Gastos: dia, semana, mês ou ano. Pedido dele a 31/10. `refData` é
-   um dia qualquer dentro do período; null quer dizer hoje. */
-let periodoTipo = 'mes', refData = null, buscaTexto = '';
+let buscaTexto = '';
 
 function dataDe(s) { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); }
 function mesSomado(mes, d) {
@@ -762,47 +758,16 @@ function mesSomado(mes, d) {
 /** v69 (25/11, decisão dele: "não quero criar algo para mim, quero criar algo para todos"):
     UMA semana para o app inteiro, de domingo a sábado — o padrão do Brasil (CLDR pt-BR: firstDay
     domingo; calendários de parede e Google Agenda). Explícita, sem depender do Intl do aparelho
-    (iPhone antigo e PC com outro idioma dariam semanas diferentes). Painel, Gastos e o calendário
-    do Início (D S T Q Q S S) usam esta. Antes, Gastos começava na segunda. */
+    (iPhone antigo e PC com outro idioma dariam semanas diferentes). O Painel e o calendário
+    do Início (D S T Q Q S S) usam esta. Antes, a tela Gastos (fundida no Painel na v80) começava na segunda. */
 function semanaDe(ref) {
   const d = dataDe(ref), de = iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay()));
   return { de: de, ate: somaDias(de, 6) };
-}
-function intervalo(tipo, ref) {
-  if (tipo === 'dia') return { de: ref, ate: ref, nome: rotuloDoDia(ref) };
-  if (tipo === 'semana') {
-    const w = semanaDe(ref);
-    return { de: w.de, ate: w.ate, nome: porExtensoData(w.de) + ' a ' + porExtensoData(w.ate) };
-  }
-  if (tipo === 'ano') return { de: ref.slice(0, 4) + '-01-01', ate: ref.slice(0, 4) + '-12-31', nome: ref.slice(0, 4) };
-  if (cicloLigado()) return cicloDe(ref);
-  const mes = mesDe(ref);
-  return { de: mes + '-01', ate: mes + '-' + p2(diasNoMes(mes)), nome: MESES[Number(mes.slice(5, 7)) - 1] + ' de ' + mes.slice(0, 4) };
-}
-function periodoDaTela() { return intervalo(periodoTipo, refData || hoje()); }
-function refAndada(d) {
-  const ref = refData || hoje(), x = dataDe(ref);
-  if (periodoTipo === 'dia') return iso(new Date(x.getFullYear(), x.getMonth(), x.getDate() + d));
-  if (periodoTipo === 'semana') return iso(new Date(x.getFullYear(), x.getMonth(), x.getDate() + d * 7));
-  if (periodoTipo === 'ano') return iso(new Date(x.getFullYear() + d, 0, 1));
-  if (cicloLigado()) return diaDoSalario(mesSomado(cicloDe(ref).mes, d));
-  return mesSomado(mesDe(ref), d) + '-01';
 }
 /** O dia mais antigo com lançamento: as setas não levam a períodos vazios. */
 function primeiroDia() {
   return lancamentosVistos().reduce(function (m, l) { return l.data < m ? l.data : m; }, hoje());
 }
-function primeiroMes() { return mesDe(primeiroDia()); }
-function podeAndar(d) {
-  const i = intervalo(periodoTipo, refAndada(d));
-  return d < 0 ? i.ate >= primeiroDia() : i.de <= hoje();
-}
-function mudarPeriodo(d) {
-  if (!podeAndar(d)) return;
-  refData = refAndada(d);
-  desenhar();
-}
-
 function sinNorm(t) {
   return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
@@ -848,31 +813,71 @@ function rotuloDoDia(data) {
     (outroAno ? '/' + data.slice(0, 4) : '');
 }
 
-/** A lista de lançamentos do mês, agrupada por dia. Tocar numa linha abre a mesma
-    folha de lançar, preenchida: um gesto só para criar e para corrigir. A busca
-    soma o que achou, para "quanto gastei em farmácia?" não precisar de conta.
-    ⭐ A busca olha TODO o histórico, não o período aberto: "quando troquei o pneu?"
-    é feita meses depois, e presa ao mês aberto respondia que não havia nada. */
-function listaHtml() {
-  const t = sinNorm(buscaTexto.trim()), p = periodoDaTela();
-  const itens = lancamentosVistos()
-    .filter(function (l) { return t ? bateNaBusca(l, t) : l.data >= p.de && l.data <= p.ate; })
+/** v80: os LANÇAMENTOS do Painel (o extrato que vinha da tela Gastos), agrupados por dia.
+    Tocar numa linha abre a mesma folha de lançar, preenchida: um gesto só para criar e corrigir.
+    Filtros: a categoria (pnCat, tocada em "Para onde foi" ou escolhida na lista), Entrou/Saiu
+    (pnTipo) e a busca. ⭐ A busca olha TODO o histórico, não o período aberto: "quando troquei o
+    pneu?" é feita meses depois (pedido dele de 31/10). Mostra 20 por vez e "Ver mais": nunca
+    numa caixa que rola por dentro (ordem dele de 02/12). */
+let pnCat = '', pnTipo = 'todos', pnMostra = 20;
+const PN_PASSO = 20;
+function categoriaDaLinha(l) { return categoriaDe(l) || 'Sem categoria'; }
+/** Os lançamentos que a lista mostra, antes do filtro Entrou/Saiu (para as contagens). */
+function lancamentosDoFiltro() {
+  const t = sinNorm(buscaTexto.trim()), P = periodoPainel(pnPeriodo, pnDesloca), cat = pnCat.toLowerCase();
+  return lancamentosVistos()
+    .filter(function (l) { return t ? bateNaBusca(l, t) : l.data >= P.de && l.data <= P.ate; })
+    .filter(function (l) { return !cat || categoriaDaLinha(l).toLowerCase() === cat; })
     .sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : (b.em || 0) - (a.em || 0); });
+}
+/** v80 (revisão de 04/12): o filtro que está valendo, escrito ("em Transporte", "que saíram").
+    A soma da lista diz qual filtro vale: "em todo o histórico" só quando nenhum filtro esconde nada. */
+function filtroEscrito(n) {
+  const tipo = pnTipo === 'saiu' ? (n > 1 ? 'que saíram' : 'que saiu') : pnTipo === 'entrou' ? (n > 1 ? 'que entraram' : 'que entrou') : '';
+  return [pnCat ? 'em ' + pnCat : '', tipo].filter(Boolean).join(' ');
+}
+function semQuebra(txt) { return '<span class="pv-nw">' + txt + '</span>'; }
+function listaHtml() {
+  const t = buscaTexto.trim(), P = periodoPainel(pnPeriodo, pnDesloca);
+  const itens = lancamentosDoFiltro().filter(function (l) { return pnTipo === 'todos' || l.tipo === (pnTipo === 'entrou' ? 'entrada' : 'saida'); });
+  const filtro = filtroEscrito(itens.length);
+  /* Sem os filtros (categoria e Entrou/Saiu), quantos existem? Na busca, em todo o histórico; sem busca, no
+     período. Quando o filtro esconde o que existe, a soma diz e um toque tira o filtro (antes dizia
+     "0 lançamentos em todo o histórico" com 8 lá, escondidos pela categoria). */
+  const tn = sinNorm(t), onde = t ? 'em todo o histórico' : 'neste período';
+  const semFiltro = !filtro ? itens.length : lancamentosVistos().filter(function (l) { return t ? bateNaBusca(l, tn) : l.data >= P.de && l.data <= P.ate; }).length;
+  const tirar = filtro && semFiltro > itens.length && (t || !itens.length)   // sem busca e com achados, o selo "Mercado ×" já tira
+    ? '<button type="button" class="pv-tirar" data-acao="pn-sem-filtro" aria-label="Tirar o filtro e ver os ' + semFiltro + ' ' + onde + '">' + semFiltro + ' ' + onde + '</button>' : '';
+  /* Num dia só, a conta fixa paga no dia não entra no Saiu do herói (a regra do resumoEntre). A lista
+     mostra o lançamento; a soma diz que ele está ali, para não contradizer o herói em silêncio. */
+  const fixa = !t && P.de === P.ate ? itens.reduce(function (s, l) { return s + (l.tipo === 'saida' && l.conta ? l.centavos : 0); }, 0) : 0;
+  const notaFixa = fixa ? 'inclui ' + semQuebra(dinheiro(fixa)) + ' de conta fixa, que não entra no Saiu do dia' : '';
   let html = '';
-  if (t) {
+  if (!itens.length && filtro) {
+    return '<p class="soma-busca pv-nada">Nada ' + esc(filtro) + (t ? '' : ' ' + onde) +
+      (tirar ? ' · ' + tirar : semFiltro ? '' : '. Sem o filtro, também não há nada' + (t ? ' com "' + esc(t) + '"' : '') + '.') + '</p>';
+  }
+  if ((itens.length || t) && (t || pnCat || notaFixa)) {   // sem filtro e sem achado: "0 lançamentos em todo o histórico" é verdade
     let saiu = 0, entrou = 0;
     for (const l of itens) { if (l.tipo === 'entrada') entrou += l.centavos; else saiu += l.centavos; }
-    html += '<p class="soma-busca">' + itens.length + (itens.length === 1 ? ' lançamento' : ' lançamentos') +
-      (saiu ? ' · saiu ' + dinheiro(saiu) : '') + (entrou ? ' · entrou ' + dinheiro(entrou) : '') + '</p>';
-    const tempo = tempoDasDatas(itens.map(function (l) { return l.data; }));
+    const partes = [];
+    if (t || pnCat) {
+      partes.push(itens.length + (itens.length === 1 ? ' lançamento ' : ' lançamentos ') + esc(filtro || 'em todo o histórico'));
+      if (saiu) partes.push('saiu ' + semQuebra(dinheiro(saiu)));
+      if (entrou) partes.push('entrou ' + semQuebra(dinheiro(entrou)));
+    }
+    if (notaFixa) partes.push(partes.length ? notaFixa : notaFixa.charAt(0).toUpperCase() + notaFixa.slice(1));
+    if (tirar) partes.push(tirar);
+    html += '<p class="soma-busca">' + partes.join(' · ') + '</p>';
+    const tempo = t ? tempoDasDatas(itens.map(function (l) { return l.data; })) : null;
     if (tempo) html += '<p class="tempo-busca">' + fraseDoTempo(tempo) + '</p>';
   }
   if (!itens.length) {
-    return html + '<p class="vazio">' + (t ? 'Nada com "' + esc(buscaTexto.trim()) + '" em todo o histórico.'
+    return html + '<p class="vazio">' + (t ? 'Nada com "' + esc(t) + '" em todo o histórico.'
       : 'Nenhum lançamento neste período. Toque no + para lançar.') + '</p>';
   }
   let diaAtual = null;
-  for (const l of itens) {
+  for (const l of itens.slice(0, pnMostra)) {
     if (l.data !== diaAtual) {
       diaAtual = l.data;
       html += '<h3 class="dia">' + rotuloDoDia(l.data) + '</h3>';
@@ -892,124 +897,11 @@ function listaHtml() {
       apagar: l.id
     });
   }
+  const faltam = itens.length - Math.min(pnMostra, itens.length);
+  if (faltam > 0) {
+    html += '<div class="pv-mais-nav"><button type="button" class="btn contorno pv-mais" data-acao="pn-mais">Ver mais <small>faltam ' + faltam + '</small></button></div>';
+  }
   return html;
-}
-
-/** O período anterior, para comparar. No período em curso compara só o mesmo trecho
-    (dia 1 a dia 10 contra dia 1 a dia 10): contra o mês inteiro, todo mês parecia melhor. */
-function comparacao(p, corrente) {
-  const ant = intervalo(periodoTipo, refAndada(-1));
-  let ate = ant.ate;
-  if (corrente) {
-    const x = dataDe(ant.de);
-    const cortado = iso(new Date(x.getFullYear(), x.getMonth(), x.getDate() + diasEntre(p.de, hoje())));
-    if (cortado < ate) ate = cortado;
-  }
-  // Se o histórico começa no meio do período anterior, a comparação enganaria.
-  if (ant.de < primeiroDia()) return null;
-  const antes = paraOndeEntre(ant.de, ate).total, agora = paraOndeEntre(p.de, corrente ? hoje() : p.ate).total;
-  if (!antes) return null;
-  return { antes: antes, agora: agora, diferenca: agora - antes, trecho: corrente };
-}
-function fraseComparacao(c) {
-  if (!c) return '';
-  const quando = c.trecho ? 'no mesmo trecho do período anterior' : 'no período anterior';
-  if (!c.diferenca) return '<p class="frase">Saiu o mesmo que ' + quando + '.</p>';
-  return '<p class="frase">Saiu ' + dinheiro(Math.abs(c.diferenca)) + (c.diferenca > 0 ? ' a mais' : ' a menos') + ' que ' + quando + ' (' + dinheiro(c.antes) + ').</p>';
-}
-
-/** Ano abre em meses e semana abre em dias. Tocar numa linha desce ao período menor. */
-function secaoDetalhe(p) {
-  if (periodoTipo !== 'ano' && periodoTipo !== 'semana') return '';
-  const passos = [];
-  if (periodoTipo === 'ano') {
-    for (let m = 1; m <= 12; m++) {
-      const mes = p.de.slice(0, 5) + p2(m);
-      passos.push({ de: mes + '-01', ate: mes + '-' + p2(diasNoMes(mes)), nome: MESES[m - 1], alvo: 'mes' });
-    }
-  } else {
-    for (let i = 0; i < 7; i++) {
-      const x = dataDe(p.de), d = iso(new Date(x.getFullYear(), x.getMonth(), x.getDate() + i));
-      passos.push({ de: d, ate: d, nome: rotuloDoDia(d), alvo: 'dia' });
-    }
-  }
-  let linhas = '';
-  for (const s of passos.reverse()) {
-    if (s.de > hoje()) continue;
-    const r = resumoEntre(s.de, s.ate);
-    if (!r.entradas && !r.saidas) continue;
-    linhas += linhaHtml({
-      marca: null, titulo: esc(s.nome), sub: r.entradas ? 'entrou ' + dinheiro(r.entradas) : '',
-      centavos: r.saidas, classes: 'compacta',
-      toque: { acao: 'descer-' + s.alvo, ref: s.de, rotulo: 'Abrir' }
-    });
-  }
-  if (!linhas) return '';
-  return '<section class="bloco detalhe" data-paginar=".lista-pag" data-chave="detalhe"><h2 class="titulo-cartao">' + (periodoTipo === 'ano' ? 'Mês a mês' : 'Dia a dia') + '</h2><div class="lista-pag">' + linhas + '</div></section>';
-}
-
-/* A rosca de Gastos (07/11): a mesma do Início, numa caixa ao lado da faixa azul. Só se
-   vê no computador; no celular a lista de destinos já faz esse papel. */
-function roscaDeGastos(g) {
-  const fatias = g.lista.slice(0, 5);
-  const resto = g.lista.slice(5).reduce(function (a, it) { return a + it.centavos; }, 0);
-  if (resto) fatias.push({ nome: 'Outras ' + (g.lista.length - 5), centavos: resto, resto: true });
-  const pcts = partesDe100(fatias.map(function (x) { return x.centavos; }));
-  const leg = fatias.slice(0, 3).map(function (it, i) {
-    return '<button class="g-leg" data-acao="filtrar" data-ref="' + esc(it.nome) + '"><span><i class="ponto ' + (['um', 'dois'][i] || 'resto') + '"></i>' + esc(it.nome) + '</span><small>' + pcts[i] + '%</small><b>' + dinheiro(it.centavos) + '</b></button>';
-  }).join('');
-  return '<section class="bloco g-rosca so-pc">' + roscaHtml(fatias, g.total, 'Divisão do que saiu. Os valores estão ao lado.') + '<div class="g-legs">' + leg + '</div></section>';
-}
-
-function telaGastos() {
-  const p = periodoDaTela(), corrente = p.de <= hoje() && p.ate >= hoje();
-  const g = paraOndeEntre(p.de, p.ate), r = resumoEntre(p.de, p.ate);
-  const nomesPeriodo = { dia: 'Dia', semana: 'Semana', mes: 'Mês', ano: 'Ano' };
-  const abas = Object.keys(nomesPeriodo).map(function (k) {
-    return '<button class="aba' + (k === periodoTipo ? ' activo' : '') + '" data-acao="periodo" data-ref="' + k + '"' +
-      (k === periodoTipo ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + nomesPeriodo[k] + '</button>';
-  }).join('');
-  let linhas = '';
-  const pcts = partesDe100(g.lista.map(function (x) { return x.centavos; }));
-  for (const [ix, it] of g.lista.entries()) {
-    const pct = pcts[ix];
-    // Sem marca: nesta lista TUDO saiu, logo seis quadrados cheios iguais não
-    // informam nada — eram só mais tinta.
-    linhas += linhaHtml({
-      marca: null,
-      icone: iconeDoGasto(it.nome),
-      cor: familiaDe(it.nome),
-      titulo: esc(it.nome),
-      sub: pct + '% · ' + it.vezes + (it.vezes === 1 ? ' vez' : ' vezes'),
-      extra: pct >= 10 ? medidaProporcao(it.centavos, g.total) : '',
-      centavos: it.centavos,
-      toque: { acao: 'filtrar', ref: it.nome, rotulo: 'Ver os lançamentos de' }
-    });
-  }
-  // O mês anda FORA do cartão, como no Início: navegação por cima, o dado dentro.
-  return '<div class="painel gastos"><nav class="abas filtros" aria-label="Período">' + abas + '</nav>' +
-      '<div class="seletor-mes">' +
-        '<button class="seta" data-acao="andar" data-ref="-1" aria-label="Período anterior"' + (podeAndar(-1) ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
-        '<span>' + p.nome + '</span>' +
-        '<button class="seta" data-acao="andar" data-ref="1" aria-label="Período seguinte"' + (podeAndar(1) ? '' : ' disabled') + '>' + icone('avancar') + '</button>' +
-      '</div><section class="bloco he">' +
-      '<span class="rotulo">Para onde foi</span>' +
-      '<div class="numero-grande">' + numeroGrande(g.total) + '</div>' +
-      '<p class="frase">' + (!corrente
-        ? 'Entrou ' + dinheiro(r.entradas) + ' · fechou com ' + dinheiro(r.resultado) + '.'
-        : g.total ? 'Entrou ' + dinheiro(r.entradas) + ' neste período. O que saiu inclui as contas pagas e o que você emprestou.'
-        : 'Nada saiu neste período ainda. Cada coisa que você lançar aparece aqui.') +
-      '</p>' +
-      fraseComparacao(comparacao(p, corrente)).replace('<p class="frase">', '<p class="frase" data-cede="1">') +
-      // v79 (02/12, ordem dele: "tira isso aqui"): a Leitura do Vero saiu de todas as telas.
-    '</section>' +
-    // v58 (19/11): a rosca saiu (DNA v3: "ROMPER a rosca"); "Por destino" já ordena com a medida.
-    secaoDetalhe(p) +
-    (linhas ? '<section class="bloco grupos" data-paginar=".lista-pag" data-chave="grupos"><h2 class="titulo-cartao so-pc">Por destino</h2><div class="lista-pag">' + linhas + '</div></section>' : '') +
-    '<section class="bloco lancamentos" data-paginar="#lista-lanc" data-chave="lanc"><h2 class="titulo-cartao">Lançamentos</h2>' +
-      '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar: pneu, farmácia, 50…" autocomplete="off" aria-label="Buscar lançamentos">' +
-      '<div id="lista-lanc">' + listaHtml() + '</div>' +
-    '</section></div>';
 }
 
 let rotaPintada = null;
@@ -1061,6 +953,9 @@ function escolherTema(t) {
 
 function desenhar() {
   aplicarTema();
+  /* v80: #/gastos vira #/painel TROCANDO a entrada do histórico (replaceState), não somando outra:
+     assim o Voltar do celular sai do Painel para a tela de antes, e não cai de novo em #/gastos. */
+  if (location.hash === '#/gastos' && typeof history !== 'undefined' && history.replaceState) history.replaceState(null, '', '#/painel');
   const n = calc();
   const r = rota();
   document.body.classList.toggle('oculto', !!S.config.oculto);
@@ -1081,8 +976,15 @@ function desenhar() {
   });
   const tela = document.getElementById('tela');
   const rolagem = tela.scrollTop;
+  /* v80 (revisão de 04/12): entrar no Painel pela barra de baixo (ou por um link sem categoria) abre limpo:
+     sem o filtro de categoria e no período corrente. O filtro só continua aceso quando a pessoa vem de um
+     toque numa categoria do Início (rolarPara = 'pv-lanc'); o "Mais N destinos" traz o período do dia aberto. */
+  if (r === 'painel' && rotaPintada !== 'painel') {
+    if (rolarPara !== 'pv-lanc') pnCat = '';
+    if (!rolarPara) pnDesloca = 0;
+    pnMostra = PN_PASSO;
+  }
   tela.innerHTML = r === 'painel' ? telaPainel(n)
-    : r === 'gastos' ? telaGastos(n)
     : r === 'contas' ? telaContas(n)
     : r === 'pessoas' ? telaPessoas(n)
     : r === 'ajustes' ? telaAjustes(n)
@@ -1097,39 +999,37 @@ function desenhar() {
   aparaAtalhos();
   caberPainel();
   paginarTudo();
+  // v80: veio do Início tocando num destino: o Painel abre já nos lançamentos daquela categoria
+  // (ou, pelo "Mais N destinos", em "Para onde foi").
+  if (r === 'painel' && rolarPara) {
+    const l = document.getElementById(rolarPara);
+    rolarPara = '';
+    if (l && l.scrollIntoView) l.scrollIntoView({ block: 'start' });
+  }
+}
+/* v80 (revisão de 04/12): o id do bloco para onde rolar ao chegar do Início. Vazio = chegou pela barra. */
+var rolarPara = '';
+/** A deslocação (0, -1, -2…) do período do Painel que CONTÉM o dia. */
+function deslocaAte(tipo, dia) {
+  let d = 0;
+  while (d > -1200 && periodoPainel(tipo, d).de > dia) d--;
+  return d;
 }
 
-/* PÁGINAS em vez de rolar (07/11, escolha dele: "Páginas 1 2 3 ›"). No computador, Gastos,
+/* PÁGINAS em vez de rolar (07/11, escolha dele: "Páginas 1 2 3 ›"). No computador,
    Contas e Pessoas seguem a regra do Início: NADA rola. Uma caixa de lista
    (data-paginar) mostra só os itens que cabem inteiros; o resto vai para a página 2, 3…
    É o padrão das tabelas dos painéis profissionais. Um título de dia ("Hoje") nunca
-   fica sozinho no fim de uma página: passa para a seguinte com os seus lançamentos. */
+   fica sozinho no fim de uma página: passa para a seguinte com os seus lançamentos.
+   v80: a tela Gastos (e o "Ver todos" dela, da v79) fundiu no Painel, que mostra 20 por vez
+   com "Ver mais" (listaHtml) e não usa páginas. */
 const paginaDe = {};
 let paginaAssin = '';
-/* v79 (ordem dele: nenhum cartão rola por dentro). Na tela Gastos do PC o cartão cresce e a
-   página rola; lista longa mostra os primeiros itens e um "Ver todos" que só expande. */
-const verTodos = {};
-const GASTOS_MOSTRA = { lanc: 25, grupos: 12, detalhe: 12 };
-function limitarGastos(caixa, itens) {
-  const chave = caixa.dataset.chave, n = GASTOS_MOSTRA[chave] || 12;
-  const linhas = itens.filter(function (el) { return !el.matches('h3.dia'); });
-  if (verTodos[chave] || linhas.length <= n + 3) return;
-  const corte = linhas[n - 1];
-  let fora = false;
-  itens.forEach(function (el) { if (fora) el.style.display = 'none'; if (el === corte) fora = true; });
-  const b = document.createElement('button');
-  b.type = 'button'; b.className = 'btn contorno ver-todos-lista'; b.dataset.acao = 'ver-todos-lista'; b.dataset.ref = chave;
-  b.textContent = 'Ver todos (' + linhas.length + ')';
-  const nav = document.createElement('nav');
-  nav.className = 'paginas ver-todos-nav'; nav.setAttribute('aria-label', 'Mostrar mais');
-  nav.appendChild(b); caixa.appendChild(nav);
-}
 function paginarTudo() {
   if (!telaUnica || !telaUnica.matches) return;
-  // Mudou de tela ou de período: todas as listas voltam à página 1.
-  const pp = rota() === 'gastos' ? periodoDaTela() : null;
-  const assin = rota() + (pp ? '|' + pp.de + '|' + pp.ate : '');
-  if (assin !== paginaAssin) { paginaAssin = assin; Object.keys(paginaDe).forEach(function (k) { delete paginaDe[k]; }); Object.keys(verTodos).forEach(function (k) { delete verTodos[k]; }); }
+  // Mudou de tela: todas as listas voltam à página 1.
+  const assin = rota();
+  if (assin !== paginaAssin) { paginaAssin = assin; Object.keys(paginaDe).forEach(function (k) { delete paginaDe[k]; }); }
   document.querySelectorAll('[data-paginar]').forEach(paginar);
 }
 function paginar(caixa) {
@@ -1141,9 +1041,6 @@ function paginar(caixa) {
   itens.forEach(function (el) { el.style.display = ''; });
   lista.style.maxHeight = ''; lista.classList.remove('rola-dentro');
   const transborda = function () { return caixa.scrollHeight > caixa.clientHeight + 1; };
-  // v68 (vídeo do PC dele: "21 páginas de 3 itens"): na tela Gastos a lista rolava por dentro.
-  // v79: não rola mais; mostra os primeiros e "Ver todos" (limitarGastos).
-  if (rota() === 'gastos') return limitarGastos(caixa, itens);
   if (!transborda() || itens.length < 2) return;
   const nav = document.createElement('nav');
   nav.className = 'paginas';
@@ -1201,7 +1098,7 @@ function caberSemRolar() {
     if (!transborda() || itens.length < 2) return;
     const mais = document.createElement('a');
     mais.className = 'mais-n';
-    mais.href = '#/gastos';
+    mais.href = '#/painel';
     // dentro da própria lista: fora dela, numa grade, caía numa fila nova e era cortado
     itens[0].parentNode.appendChild(mais);
     let fora = 0;
@@ -1261,7 +1158,7 @@ function caberPainel() {
     if (b.classList.contains('pn-onde') || b.classList.contains('pn-metas')) return;
     const mais = document.createElement(b.classList.contains('pn-onde') ? 'a' : 'span');
     mais.className = 'pn-mais';
-    if (mais.tagName === 'A') mais.href = '#/gastos';
+    if (mais.tagName === 'A') mais.href = '#/painel';
     // logo depois da última linha da lista (no fim do cartão caía por baixo do botão e era cortado);
     // nas metas vai para o título ("Metas · +2"), porque o botão "Guardei" precisa da linha de baixo
     const ultimo = itens[itens.length - 1], tit = b.classList.contains('pn-metas') && b.querySelector('.pn-titulo');
@@ -2129,7 +2026,7 @@ function paraOndeA(p, g) {
     '<div class="pa-texto"><span class="pa-tit">Para onde foi ' + p.curto + '</span>' +
       '<button class="numero-grande pa-valor" data-acao="ver-destino" data-ref="' + esc(maior.nome) + '" aria-label="Ver os gastos de ' + esc(maior.nome) + '">' + numeroGrande(maior.centavos) + '</button>' +
       '<span class="pa-sub">' + esc(maior.nome) + ' · de ' + dinheiro(T) + ' que saiu</span>' +
-      '<a class="pa-mais" href="#/gastos">Mais ' + outros + (outros === 1 ? ' destino' : ' destinos') + ' <span>→</span></a></div>' +
+      '<a class="pa-mais" href="#/painel" data-acao="ver-destinos">Mais ' + outros + (outros === 1 ? ' destino' : ' destinos') + ' <span>→</span></a></div>' +
   '</section>';
 }
 
@@ -2632,8 +2529,12 @@ function itensProximos() {
    o mais importante numa tela só, lido de relance; um número manda; barras ordenadas em vez
    de rosca; e todo número COMPARADO com o período anterior, senão não diz se é muito.
    Quatro blocos: quanto saiu (o herói), necessário × emoção, para onde foi, ocasiões.
-   Tudo deduz-se dos lançamentos que já existem: o painel não guarda nada seu. */
-let pnPeriodo = 'semana', pnDesloca = 0;
+   Tudo deduz-se dos lançamentos que já existem: o painel não guarda nada seu.
+   v80 (02/12, decisão dele: "Gastos funde no Painel"): abre no MÊS (era a semana; o mês é a unidade
+   da casa e era o que a tela Gastos abria) e ganha o Ano, que só a tela Gastos tinha. Com o ciclo do
+   salário ligado, abre no CICLO, como a tela Gastos abria: é o período do calc() e do Início. */
+let pnPeriodo = '', pnDesloca = 0;
+function periodoPadraoPainel() { return cicloLigado() ? 'ciclo' : 'mes'; }
 /** v63: a data de onde o Painel começa a somar no "Desde…". Fica no aparelho; nunca no futuro. */
 function desdePainel() {
   const h = hoje(), d = S.config.pnDesde;
@@ -2658,7 +2559,7 @@ function periodoPainel(tipo, desloca) {
   const h = hoje();
   if (tipo === 'semana') {
     // Domingo a sábado, como o calendário do Início (D S T Q Q S S).
-    const w = semanaDe(somaDias(h, 7 * desloca)), de = w.de, ate = w.ate;   // v69: a mesma semana da tela Gastos
+    const w = semanaDe(somaDias(h, 7 * desloca)), de = w.de, ate = w.ate;   // v69: a semana única do app
     const nome = mesDe(de) === mesDe(ate)
       ? diaDe(de) + ' a ' + diaDe(ate) + ' de ' + MESES[Number(ate.slice(5, 7)) - 1]
       : dataCurta(de) + ' a ' + dataCurta(ate);
@@ -2679,6 +2580,10 @@ function periodoPainel(tipo, desloca) {
     return { de: de, ate: ate, nome: nome, este: 'desde ' + dataCurta(de), esse: 'no período', passado: 'o período anterior',
       naPassado: 'No período anterior, do mesmo tamanho' };
   }
+  if (tipo === 'ano') {   // v80: o Ano vinha da tela Gastos
+    const a = String(Number(h.slice(0, 4)) + desloca);
+    return { de: a + '-01-01', ate: a + '-12-31', nome: a, este: 'este ano', esse: 'no ano', passado: 'o ano passado', naPassado: 'No ano passado' };
+  }
   const m = mesSomado(mesDe(h), desloca);
   return { de: m + '-01', ate: m + '-' + p2(diasNoMes(m)), nome: MESES[Number(m.slice(5, 7)) - 1] + ' de ' + m.slice(0, 4),
     este: 'este mês', esse: 'no mês', passado: 'o mês passado', naPassado: 'No mês passado' };
@@ -2687,30 +2592,49 @@ function periodoPainel(tipo, desloca) {
 /** v58 (persona: quem trabalha de moto ou carro). O que foi para Transporte é, para quem ganha
     por corrida, custo de trabalho. Aqui só se MOSTRA à parte; a conta do Sobrou não muda
     (tirar do "saiu" é decisão de matemática, ainda não tomada). */
+/* v80 (04/12, lei do dono: "o app deve ter um comportamento geral, qualquer pessoa pode usar o app,
+   mas o app vai se adaptar ao estilo que a pessoa usa"). A caixa NÃO aparece por padrão: era a vida
+   de um entregador fixa no app. Ela só é oferecida quando os dados da própria pessoa mostram o
+   padrão, e só aparece depois que a pessoa diz "Sim, separar". A resposta mora em
+   S.config.custoTrabalho ('sim' | 'nao'), que é só deste aparelho: S.config vai inteiro no JSON do
+   localStorage e o sync.js nunca o envia (linhasDe só monta lancamentos, fixas, emprestimos,
+   categorias e agenda). Nenhuma coluna no banco. Nada disto muda calc(), totais ou categorias. */
+const CUSTO_TRABALHO_JANELA = 30;      // olha os últimos 30 dias (hoje incluído)
+const CUSTO_TRABALHO_DIAS_MIN = 6;     // em pelo menos 6 deles
+const CUSTO_TRABALHO_NOMES = /combust|gasolina|manutenc/;   // sobre semAcentoMin(nota)
+/** A regra, numa função só: em quantos dos últimos 30 dias houve saída de Transporte (ou de nome com
+    combustível, gasolina ou manutenção) NO MESMO DIA em que entrou dinheiro. `tem` = 6 dias ou mais. */
+function padraoCustoDeTrabalho(ate) {
+  ate = ate || hoje();
+  const de = somaDias(ate, -(CUSTO_TRABALHO_JANELA - 1)), entrou = {}, transporte = {};
+  for (const l of lancamentosVistos()) {
+    if (l.data < de || l.data > ate) continue;
+    if (l.tipo === 'entrada') entrou[l.data] = true;
+    else if (l.tipo === 'saida' && (String(categoriaDe(l) || '').toLowerCase() === 'transporte' || CUSTO_TRABALHO_NOMES.test(semAcentoMin(l.nota)))) transporte[l.data] = true;
+  }
+  const dias = Object.keys(transporte).filter(function (d) { return entrou[d]; }).length;
+  return { dias: dias, tem: dias >= CUSTO_TRABALHO_DIAS_MIN };
+}
 function custoDeTrabalhoPainel(g) {
   const t = g.por['transporte'];
   if (!t || !t.centavos || !g.total) return '';
+  const resp = S.config.custoTrabalho;
+  if (resp === 'nao') return '';
+  if (resp !== 'sim') {
+    if (!padraoCustoDeTrabalho().tem) return '';
+    // a pergunta, no lugar da caixa, até a pessoa responder
+    return '<div class="pn-trabalho-pergunta" role="group" aria-label="Custo de trabalho">' +
+      '<p>Seus gastos com transporte parecem custo do seu trabalho. Separar assim?</p>' +
+      '<div class="pn-trabalho-botoes">' +
+        '<button type="button" class="btn primario" data-acao="custo-trabalho" data-ref="sim">Sim, separar</button>' +
+        '<button type="button" class="btn contorno" data-acao="custo-trabalho" data-ref="nao">Não</button>' +
+      '</div></div>';
+  }
   return '<p class="pn-trabalho"><span>Custo de trabalho <small>· transporte, gasolina e manutenção</small></span><b>' + dinheiro(t.centavos) +
     '</b><small>' + Math.round(t.centavos * 100 / g.total) + '% do que saiu</small></p>';
 }
-function gastosDoPeriodo(de, ate) {
-  const cats = {};
-  let total = 0, emocao = 0, semMarca = 0;
-  const umDia = de === ate;   // v67: a mesma regra do resumoEntre — num dia só, a conta fixa fica fora
-  for (const l of lancamentosVistos()) {
-    if (l.tipo !== 'saida' || l.data < de || l.data > ate) continue;
-    if (umDia && l.conta) continue;
-    const nome = categoriaDe(l) || 'Sem categoria', k = nome.toLowerCase();
-    const g = cats[k] || (cats[k] = { nome: nome, centavos: 0, emocao: 0, notas: {} });
-    g.centavos += l.centavos; total += l.centavos;
-    if (naturezaDe(l) === 'emocao') { g.emocao += l.centavos; emocao += l.centavos; }
-    if (!l.natureza && !l.conta && !l.emprestimo) semMarca++;
-    const nt = String(l.nota || '').trim().toLowerCase();
-    if (nt) g.notas[nt] = (g.notas[nt] || 0) + l.centavos;
-  }
-  const lista = Object.keys(cats).map(function (k) { return cats[k]; }).sort(function (a, b) { return b.centavos - a.centavos; });
-  return { total: total, emocao: emocao, semMarca: semMarca, lista: lista, por: cats };
-}
+/** v80: o nome antigo do Painel; é a MESMA função (um número, uma fonte). */
+function gastosDoPeriodo(de, ate) { return paraOndeEntre(de, ate); }
 /** As ocasiões marcadas entre duas datas, cada uma com o que custou e onde. */
 function ocasioesEntre(de, ate) {
   const g = {};
@@ -2786,29 +2710,143 @@ function reguaDasContas(mes) {
   return '<div class="v3-regua so-pc' + (desceu ? ' com-baixo' : '') + '" role="img" aria-label="As contas no mês">' + t + '</div>';
 }
 
-function telaPainel() {
-  if (pnPeriodo === 'ciclo' && !cicloLigado()) pnPeriodo = 'mes';
-  const P = periodoPainel(pnPeriodo, pnDesloca), Ainteiro = periodoPainel(pnPeriodo, pnDesloca - 1);
-  const atual = pnDesloca === 0;
-  /* v49: o período em curso compara-se com o anterior ATÉ O MESMO PONTO. Metade de novembro
-     contra outubro inteiro dizia "entrou 47% a menos" a meio do mês: falso alarme. */
+/* v80 · O PAINEL É A CENTRAL (02/12, decisão dele por botão: "Gastos funde no Painel").
+   Responde "o que aconteceu com o dinheiro" em três níveis, uma coluna no celular (regra 1-2-3):
+   1. o resultado: "Sobrou" do período, com Entrou e Saiu dentro, e a comparação EM REAIS;
+   2. para onde foi: TODAS as categorias (sem "+N outras"), básico × gosto, a diferença em reais;
+      tocar numa categoria filtra o nível 3;
+   3. os lançamentos (o extrato da antiga tela Gastos): busca, categoria, Entrou/Saiu, por dia,
+      20 por vez e "Ver mais".
+   No fim, por enquanto, Metas e Ocasiões (vão para Contas na v81). O anel "Contas do mês" saiu
+   (já está em Contas e no Início). Um número, uma fonte: o Saiu do herói, a soma das categorias e
+   o calc() saem da mesma função (paraOndeEntre). */
+const PN_DIAS_PCT = 7;   // com menos dias de dado, a porcentagem engana (▲130% de um dia contra outro)
+/** O período anterior para comparar. No período em curso, só ATÉ O MESMO PONTO (v49: metade de
+    novembro contra outubro inteiro dizia "entrou 47% a menos" a meio do mês: falso alarme). */
+function anteriorPainel(P) {
+  const Ainteiro = periodoPainel(pnPeriodo, pnDesloca - 1);
   let A = Ainteiro;
-  if (atual && pnPeriodo !== 'livre') {   // v63: no "Desde…" a janela anterior já tem o mesmo tamanho
+  if (pnDesloca === 0 && pnPeriodo !== 'livre') {   // v63: no "Desde…" a janela anterior já tem o mesmo tamanho
     const k = Math.round((dataDe(hoje()) - dataDe(P.de)) / 86400000), ateA = somaDias(Ainteiro.de, k);
     if (ateA < Ainteiro.ate) A = Object.assign({}, Ainteiro, { ate: ateA,
-      comp: pnPeriodo === 'semana' ? 'o mesmo dia da semana passada' : pnPeriodo === 'mes' ? 'o mês passado até o dia ' + diaDe(ateA) : 'o ciclo passado no mesmo ponto',
-      noComp: pnPeriodo === 'semana' ? 'na semana passada até este dia' : pnPeriodo === 'mes' ? 'no mês passado até o dia ' + diaDe(ateA) : 'no ciclo passado até este ponto' });
+      comp: pnPeriodo === 'semana' ? 'o mesmo dia da semana passada' : pnPeriodo === 'mes' ? 'o mês passado até o dia ' + diaDe(ateA)
+        : pnPeriodo === 'ano' ? 'o ano passado até ' + dataCurta(ateA) : 'o ciclo passado no mesmo ponto',
+      noComp: pnPeriodo === 'semana' ? 'na semana passada até este dia' : pnPeriodo === 'mes' ? 'no mês passado até o dia ' + diaDe(ateA)
+        : pnPeriodo === 'ano' ? 'no ano passado até ' + dataCurta(ateA) : 'no ciclo passado até este ponto' });
   }
-  const g = gastosDoPeriodo(P.de, P.ate), ga = gastosDoPeriodo(A.de, A.ate);
-  const entrou = resumoEntre(P.de, P.ate).entradas, sobrou = entrou - g.total;
+  return { A: A, Ainteiro: Ainteiro };
+}
+/** v80: os números do período e do anterior, todos da mesma função. `null` no anterior quando o
+    histórico não cobre o período anterior (a comparação enganaria). */
+function comparaPainel(P, A) {
+  const g = paraOndeEntre(P.de, P.ate), entrou = resumoEntre(P.de, P.ate).entradas;
+  const fim = P.ate > hoje() ? hoje() : P.ate, dias = {};
+  lancamentosVistos().forEach(function (l) { if (l.data >= P.de && l.data <= fim) dias[l.data] = 1; });
+  const r = { g: g, entrou: entrou, saiu: g.total, sobrou: entrou - g.total, diasDeDado: Object.keys(dias).length, antes: null };
+  if (A.de >= primeiroDia()) {
+    const ga = paraOndeEntre(A.de, A.ate), ea = resumoEntre(A.de, A.ate).entradas;
+    r.antes = { g: ga, entrou: ea, saiu: ga.total, sobrou: ea - ga.total };
+  }
+  return r;
+}
+/** "Sobrou R$ 120,00 a mais que no mês passado até o dia 2." O número que manda é o real. A porcentagem
+    só aparece quando ela diz a verdade: com 7 dias de dado ou mais, os dois valores positivos (de um
+    saldo negativo para outro, "−1373%" não quer dizer nada) e no máximo 300% (base pequena demais). */
+const PN_PCT_MAX = 300;
+function fraseEmReais(rotulo, agora, antes, A, diasDeDado) {
+  const quando = A.noComp || A.naPassado.charAt(0).toLowerCase() + A.naPassado.slice(1);
+  const d = agora - antes;
+  if (!d) return rotulo + ' o mesmo que ' + esc(quando) + '.';
+  const p = antes > 0 && agora >= 0 ? Math.round(Math.abs(d) * 100 / antes) : Infinity;
+  const pct = diasDeDado >= PN_DIAS_PCT && p <= PN_PCT_MAX ? ' (' + (d > 0 ? '+' : '−') + p + '%)' : '';
+  return rotulo + ' <b>' + dinheiro(Math.abs(d)) + (d > 0 ? ' a mais' : ' a menos') + '</b>' + pct + ' que ' + esc(quando) + '.';
+}
+/** A diferença de uma categoria contra o período anterior, em reais. Sem cor: a forma diz (seta). */
+function difCategoria(agora, antes) {
+  const d = agora - antes;
+  if (!d) return '<small class="pv-dif">igual</small>';
+  if (!antes) return '<small class="pv-dif">novo</small>';
+  return '<small class="pv-dif" aria-label="' + dinheiro(Math.abs(d)) + (d > 0 ? ' a mais' : ' a menos') + ' que no período anterior">' +
+    (d > 0 ? '↑ ' : '↓ ') + dinheiro(Math.abs(d)) + '</small>';
+}
+function podeVoltarPainel() { return periodoPainel(pnPeriodo, pnDesloca - 1).ate >= primeiroDia(); }
 
-  const pilulas = [['semana', 'Semana'], ['mes', 'Mês']].concat(cicloLigado() ? [['ciclo', 'Ciclo do salário']] : []).concat([['livre', 'Desde o dia']])
+/** v80 (revisão de 04/12): "Mês a mês" no Ano e "Dia a dia" na Semana (vinham da tela Gastos, v79),
+    compactos, entre "Para onde foi" e "Lançamentos". Tocar num mês desce ao mês no Painel; tocar num dia
+    abre o dia no Início. Cada linha soma TUDO o que saiu nela, contas fixas inclusive: a soma das linhas é
+    o Saiu do herói. Num dia com conta fixa paga, a linha diz quanto dela é conta fixa (o Início, num dia só,
+    deixa a conta fixa fora do Saiu). */
+function passosPainel(P) {
+  if (pnPeriodo !== 'ano' && pnPeriodo !== 'semana') return '';
+  const ano = pnPeriodo === 'ano', h = hoje(), passos = [];
+  if (ano) {
+    for (let m = 12; m >= 1; m--) { const mes = P.de.slice(0, 5) + p2(m); passos.push({ de: mes + '-01', ate: mes + '-' + p2(diasNoMes(mes)), nome: MESES[m - 1].charAt(0).toUpperCase() + MESES[m - 1].slice(1) }); }
+  } else {
+    for (let i = 6; i >= 0; i--) { const d = somaDias(P.de, i); passos.push({ de: d, ate: d, nome: rotuloDoDia(d) }); }
+  }
+  const vistos = lancamentosVistos();
+  let linhas = '';
+  for (const p of passos) {
+    if (p.de > h) continue;
+    let saiu = 0, entrou = 0, fixa = 0;
+    vistos.forEach(function (l) {
+      if (l.data < p.de || l.data > p.ate) return;
+      if (l.tipo === 'entrada') entrou += l.centavos; else { saiu += l.centavos; if (l.conta) fixa += l.centavos; }
+    });
+    if (!saiu && !entrou) continue;
+    const sub = [entrou ? 'entrou ' + semQuebra(dinheiro(entrou)) : '', !ano && fixa ? 'inclui conta fixa ' + semQuebra(dinheiro(fixa)) : ''].filter(Boolean).join(' · ');
+    linhas += '<button type="button" class="pv-passo" data-acao="' + (ano ? 'pn-descer-mes' : 'pn-descer-dia') + '" data-ref="' + p.de + '" data-centavos="' + saiu + '"' +
+      ' aria-label="' + esc(p.nome) + ': saiu ' + dinheiro(saiu) + '. Abrir ' + (ano ? 'o mês' : 'o dia') + '">' +
+      '<span class="pv-passo-nome"><b>' + esc(p.nome) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
+      '<b class="pv-passo-valor">' + (saiu ? '−' : '') + dinheiro(saiu) + '</b></button>';
+  }
+  if (!linhas) return '';
+  return '<section class="bloco pv-passos" aria-label="' + (ano ? 'Mês a mês' : 'Dia a dia') + '"><div class="pn-cab"><h2 class="pn-titulo">' + (ano ? 'Mês a mês' : 'Dia a dia') + '</h2>' +
+    '<small class="pv-passos-dica">toque para abrir ' + (ano ? 'o mês' : 'o dia') + '</small></div><div class="pv-passos-lista">' + linhas + '</div></section>';
+}
+
+/** O corpo do nível 3 (filtros + lista). Redesenha sozinho na busca, no Entrou/Saiu e no "Ver mais",
+    sem tirar o foco do campo de busca. */
+function corpoLancamentos() {
+  const base = lancamentosDoFiltro();
+  const nS = base.filter(function (l) { return l.tipo === 'saida'; }).length, nE = base.length - nS;
+  const pil = [['todos', 'Tudo', base.length], ['saiu', 'Saiu', nS], ['entrou', 'Entrou', nE]].map(function (o) {
+    const on = pnTipo === o[0];
+    return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-tipo" data-ref="' + o[0] + '">' + o[1] + ' <small>' + o[2] + '</small></button>';
+  }).join('');
+  const P = periodoPainel(pnPeriodo, pnDesloca), nomes = {};
+  lancamentosVistos().forEach(function (l) { if (l.data >= P.de && l.data <= P.ate) { const c = categoriaDaLinha(l); nomes[c.toLowerCase()] = c; } });
+  if (pnCat && !nomes[pnCat.toLowerCase()]) nomes[pnCat.toLowerCase()] = pnCat;
+  const ops = '<option value="">Todas as categorias</option>' + Object.keys(nomes).sort().map(function (k) {
+    return '<option value="' + esc(nomes[k]) + '"' + (k === pnCat.toLowerCase() ? ' selected' : '') + '>' + esc(nomes[k]) + '</option>';
+  }).join('');
+  return '<div class="pv-filtros"><div class="pn-pilulas pv-tipo" role="group" aria-label="Entrou ou saiu">' + pil + '</div>' +
+    '<select id="pv-cat-sel" class="pv-cat-sel" aria-label="Filtrar por categoria">' + ops + '</select></div>' +
+    (pnCat ? '<button type="button" class="pv-chip" data-acao="pn-sem-cat" aria-label="Tirar o filtro ' + esc(pnCat) + '">' + esc(pnCat) + ' <span aria-hidden="true">×</span></button>' : '') +
+    '<div id="lista-lanc">' + listaHtml() + '</div>';
+}
+function pintarLancamentos() {
+  const c = document.getElementById('pv-lanc-corpo');
+  if (c) c.innerHTML = corpoLancamentos();
+}
+
+function telaPainel() {
+  if (pnPeriodo === 'ciclo' && !cicloLigado()) pnPeriodo = 'mes';
+  if (['semana', 'mes', 'ano', 'ciclo', 'livre'].indexOf(pnPeriodo) < 0) pnPeriodo = periodoPadraoPainel();
+  const P = periodoPainel(pnPeriodo, pnDesloca), atual = pnDesloca === 0;
+  const ant = anteriorPainel(P), A = ant.A, Ainteiro = ant.Ainteiro;
+  const C = comparaPainel(P, A), g = C.g, ga = C.antes ? C.antes.g : { total: 0, emocao: 0, lista: [], por: {} };
+
+  // ── topo: um seletor de período só (Semana · Mês · Ano; o ciclo do salário e o "Desde o dia" quando existem) ──
+  const pilulas = [['semana', 'Semana', 'Semana'], ['mes', 'Mês', 'Mês'], ['ano', 'Ano', 'Ano']]
+    .concat(cicloLigado() ? [['ciclo', 'Salário', 'Ciclo do salário']] : []).concat([['livre', 'Desde o dia', 'Desde o dia']])
     .map(function (o) {
       const on = o[0] === pnPeriodo;
-      return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-periodo" data-ref="' + o[0] + '">' + o[1] + '</button>';
+      return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-periodo" data-ref="' + o[0] + '"' +
+        (o[2] !== o[1] ? ' aria-label="' + o[2] + '" title="' + o[2] + '"' : '') + '>' + o[1] + '</button>';
     }).join('');
-  const topo = '<div class="pn-periodo"><div class="pn-pilulas" role="group" aria-label="Período">' + pilulas + '</div>' +
-    '<div class="pn-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior">' + icone('voltar') + '</button>' +
+  const topo = '<div class="pn-periodo pv-periodo"><div class="pn-pilulas pv-pilulas" role="group" aria-label="Período">' + pilulas + '</div>' +
+    '<div class="pn-datas pv-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior"' + (podeVoltarPainel() ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
     '<span>' + esc(P.nome) + '</span>' +
     '<button class="pn-seta" data-acao="pn-avanca" aria-label="Período seguinte"' + (atual ? ' disabled' : '') + '>' + icone('avancar') + '</button></div>' +
     // v63: no "Desde…", o seletor de data do próprio aparelho (sem teclado) e o atalho do dia em que o dinheiro caiu.
@@ -2817,72 +2855,75 @@ function telaPainel() {
       return '<div class="pn-desde"><label>Começar a somar em <input type="date" id="pn-desde" value="' + desdePainel() + '" max="' + hoje() + '"></label>' +
         (u ? '<button type="button" class="pn-ultima" data-acao="pn-ultima" data-ref="' + u + '">Desde a última entrada <small>' + esc(dataCurta(u)) + '</small></button>' : '') + '</div>';
     })() : '') +
-    // v63: "esses 940 entraram desde que dia?" — a janela dos quatro números, escrita UMA vez (v60: repetir 4× era ruído).
+    // v63: "esses 940 entraram desde que dia?" — a janela dos números, escrita UMA vez.
     '<p class="pn-janela">Somando <b>' + esc(janelaEscrita(P.de, P.ate)) + '</b></p></div>';
-    // v79: a Leitura do Vero (leituraPainel) saiu do Painel por ordem dele; a função fica, sem chamada.
 
-  /* v49, 16/11 (referência dele: o painel azul + os números do vermelho, engenharia reversa em
-     _referencias/2026-11-16-dashboard-dele). Quatro números no topo, cada um contra o período
-     anterior (Stephen Few: número sem comparação não diz se é muito). */
-  const ea = resumoEntre(A.de, A.ate).entradas, sobrouA = ea - ga.total;
-  const kpis = '<section class="bloco pn-kpis" aria-label="Resumo ' + esc(P.este) + '">' +
-    kpiPainel('Entrou', entrou, ea, true, A) + kpiPainel('Saiu', g.total, ga.total, false, A) +
-    kpiPainel('Sobrou', sobrou, sobrouA, true, A, true) + kpiPainel('Por gosto', g.emocao, ga.emocao, false, A) + '</section>';
+  // ── 1. o resultado ──
+  // Sem histórico que cubra o período anterior, não se compara (nem no herói, nem no ritmo, nem nas categorias):
+  // os registros que começam no meio dele fariam qualquer período parecer pior.
+  const inicio = primeiroDia();
+  const comp = C.antes ? fraseEmReais('Sobrou', C.sobrou, C.antes.sobrou, A, C.diasDeDado)
+    : !(C.saiu || C.entrou) ? ''
+    : inicio > A.ate ? 'Ainda não há registro ' + esc(A.noComp || A.naPassado.toLowerCase()) + ' para comparar.'
+    : 'Os registros começam em ' + esc(dataCurta(inicio)) + ': ' + esc(A.passado) + ' ficou incompleto, então ainda não dá para comparar.';
+  const heroi = '<section class="bloco he pv-heroi" aria-label="Sobrou ' + esc(P.esse) + '">' +
+    '<div class="pv-h-esq">' +
+      '<span class="rotulo">Sobrou ' + esc(P.esse) + '</span>' +
+      '<div class="numero-grande pv-numero" data-centavos="' + C.sobrou + '">' + (C.sobrou > 0 ? '+' : C.sobrou < 0 ? '−' : '') + numeroGrande(Math.abs(C.sobrou)) + '</div>' +
+      '<div class="v2-dois pv-dois">' +
+        '<div><span>Entrou</span><b data-centavos="' + C.entrou + '">' + (C.entrou ? '+' : '') + dinheiro(C.entrou) + '</b></div>' +
+        '<div><span>Saiu</span><b class="pv-saiu" data-centavos="' + C.saiu + '">' + (C.saiu ? '−' : '') + dinheiro(C.saiu) + '</b></div>' +
+      '</div>' +
+      (comp ? '<p class="frase pv-comp">' + comp + '</p>' : '') +
+      // v80 (revisão de 04/12): a comparação do Saiu (a da antiga tela Gastos), em reais e com a mesma regra
+      // do Sobrou: sem histórico que cubra o período anterior, não compara.
+      (C.antes ? '<p class="frase pv-comp pv-comp-saiu">' + fraseEmReais('Saiu', C.saiu, C.antes.saiu, A, C.diasDeDado) + '</p>' : '') +
+    '</div>' +
+    // No PC, o ritmo acumulado contra o período anterior mora dentro do herói, à direita.
+    // registros que começam NO MEIO do período anterior: o ritmo também não desenha a linha de antes
+    ritmoPainel(P, Ainteiro, atual, true, !C.antes && inicio <= A.ate) +
+  '</section>';
 
-  // 2. Necessário × emoção.
-  const nec = g.total - g.emocao;
-  let maiorEmo = null;
-  g.lista.forEach(function (c) { if (c.emocao && (!maiorEmo || c.emocao > maiorEmo.emocao)) maiorEmo = c; });
-  const frase = !g.total ? 'Nada saiu ' + (atual ? P.este : P.esse) + ' ainda.'
-    : (ga.total ? A.naPassado + (A.comp ? ' (até o mesmo ponto)' : '') + ', os gostos foram <strong>' + dinheiro(ga.emocao) + '</strong>.'
-      : 'Ainda não há registro ' + esc(A.noComp || A.naPassado.toLowerCase()) + ' para comparar.') +
-      (maiorEmo ? ' Agora, a maior parte foi em <strong>' + esc(maiorEmo.nome) + '</strong>.' : '');
-  // v60: "Básico ou gosto?" saiu da tela: "Para onde foi" já mostra o básico e o gosto (barra cheia e listrada),
-  // e o número dos gostos está no topo e nas Metas. Fica montado aqui para voltar fácil, se ele pedir.
-  const emocao = '<section class="bloco pn-emocao"><h2 class="pn-titulo">Básico ou gosto?</h2>' +
-    (g.total ? '<div class="pn-dupla"><span class="pn-nec" style="flex:' + nec + '"></span><span class="pn-emo" style="flex:' + g.emocao + '"></span></div>' +
-      '<div class="pn-lados"><div><small>Básico</small><strong>' + dinheiro(nec) + '</strong><small>' + Math.round(nec * 100 / g.total) + '%</small></div>' +
-      '<div><small>Gosto</small><strong>' + dinheiro(g.emocao) + '</strong><small>' + Math.round(g.emocao * 100 / g.total) + '%</small></div></div>' : '') +
-    '<p class="pn-frase">' + frase + (g.semMarca ? ' <span class="pn-nota">Os gastos sem marca foram deduzidos pela descrição; ao lançar, escolha.</span>' : '') + '</p></section>';
-
-  // 3. Para onde foi: barras ordenadas, a emoção listrada dentro da barra.
+  // ── 2. para onde foi ──
   const max = g.lista.length ? g.lista[0].centavos : 1;
-  let linhas = g.lista.slice(0, 6);
-  const resto = g.lista.slice(6);
-  if (resto.length === 1) linhas = linhas.concat(resto);
-  else if (resto.length) linhas = linhas.concat([{ nome: resto.length + ' outras', centavos: resto.reduce(function (a, c) { return a + c.centavos; }, 0),
-    emocao: resto.reduce(function (a, c) { return a + c.emocao; }, 0), notas: {}, outras: true }]);
-  const onde = '<section class="bloco pn-onde"><div class="pn-cab"><h2 class="pn-titulo">Para onde foi</h2>' +
-    '<div class="pn-legenda"><span><i class="l-nec"></i>básico</span><span><i class="l-emo"></i>gosto</span></div></div>' +
-    custoDeTrabalhoPainel(g) +
-    // v58: a rosca saiu (DNA v3: "ROMPER a rosca"); a tabela ordenada com barras já diz tudo.
-    (linhas.length ? '<div class="pn-onde-corpo sem-rosca"><div class="pn-tabela">' + linhas.map(function (c) {
-      const cor = c.outras ? 'rgba(var(--tinta-rgb), 0.42)' : corDaCategoria(c.nome);
-      const notas = Object.keys(c.notas).sort(function (a, b) { return c.notas[b] - c.notas[a]; }).slice(0, 2).join(' · ');
-      const antes = ga.por[c.nome.toLowerCase()];
-      const sub = c.emocao === c.centavos ? 'tudo gosto' : c.emocao ? 'gosto ' + dinheiro(c.emocao) : 'tudo básico';
-      return '<div class="pn-linha" style="--c:' + cor + '">' +
-        '<span class="pn-ico">' + icone(c.outras ? 'outros' : iconeDoGasto(c.nome)) + '</span>' +
-        '<span class="pn-nome"><b>' + esc(c.nome) + '</b>' + (notas ? '<small>' + esc(notas) + '</small>' : '') + '</span>' +
-        '<span class="pn-trilho"><span class="pn-b-nec" style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></span>' +
-          '<span class="pn-b-emo" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></span></span>' +
-        '<span class="pn-valor"><b>' + dinheiro(c.centavos) + '</b><small>' + Math.round(c.centavos * 100 / (g.total || 1)) + '% · ' + sub + '</small></span>' +
-        (c.outras ? '<span class="pn-dif"></span>' : diferencaPainel(c.centavos, antes ? antes.centavos : 0)) +
-      '</div>';
-    }).join('') + (function () {
-      // Categoria que teve gasto no período anterior e agora não: sem esta linha, as setas
-      // não fechavam com o "a menos/a mais" do herói (revisor, 14/11).
-      const sumiram = ga.lista.filter(function (c) { return !g.por[c.nome.toLowerCase()]; });
-      return sumiram.length ? '<p class="pn-sumiu">' + A.naPassado + ' também teve, e agora não: ' +
-        sumiram.slice(0, 3).map(function (c) { return esc(c.nome) + ' ' + dinheiro(c.centavos); }).join(' · ') + '</p>' : '';
-    })() + '</div></div>' : '<p class="pn-vazio">Nenhum gasto ' + (atual ? P.este : P.esse) + '. Quando lançar, ele aparece aqui, separado por categoria.</p>') +
+  const linhas = g.lista.map(function (c) {
+    const on = !!pnCat && pnCat.toLowerCase() === c.nome.toLowerCase();
+    const antes = ga.por[c.nome.toLowerCase()];
+    const sub = c.emocao === c.centavos ? 'tudo gosto' : c.emocao ? 'gosto ' + dinheiro(c.emocao) : 'tudo básico';
+    return '<button type="button" class="pv-cat' + (on ? ' activo' : '') + '" data-acao="pn-cat" data-ref="' + esc(c.nome) + '" aria-pressed="' + on + '" data-centavos="' + c.centavos + '" style="--c:' + corDaCategoria(c.nome) + '">' +
+      '<span class="pn-ico">' + icone(iconeDoGasto(c.nome)) + '</span>' +
+      '<span class="pv-cat-nome"><b>' + esc(c.nome) + '</b><small>' + Math.round(c.centavos * 100 / (g.total || 1)) + '% · ' + c.vezes + (c.vezes === 1 ? ' vez' : ' vezes') + ' · ' + sub + '</small></span>' +
+      '<span class="pv-cat-valor"><b>' + dinheiro(c.centavos) + '</b>' + (C.antes ? difCategoria(c.centavos, antes ? antes.centavos : 0) : '') + '</span>' +
+      '<span class="pn-trilho pv-trilho" aria-hidden="true"><span class="pn-b-nec" style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></span>' +
+        '<span class="pn-b-emo" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></span></span>' +
+    '</button>';
+  }).join('');
+  // O antigo KPI "Por gosto" virou o resumo do topo desta seção.
+  const gosto = g.total ? '<div class="pv-gosto"><div><span class="pv-gosto-rot">Por gosto</span><b>' + dinheiro(g.emocao) + '</b>' +
+      '<small>' + Math.round(g.emocao * 100 / g.total) + '% do que saiu</small></div>' +
+      (C.antes ? '<p>' + fraseEmReais('Gosto', g.emocao, ga.emocao, A, C.diasDeDado) + '</p>' : '') + '</div>' : '';
+  // Categoria que teve gasto no período anterior e agora não: sem esta linha, as diferenças não fechavam.
+  const sumiram = C.antes ? ga.lista.filter(function (c) { return !g.por[c.nome.toLowerCase()]; }) : [];
+  const onde = '<section class="bloco pv-onde" aria-label="Para onde foi"><div class="pn-cab"><h2 class="pn-titulo">Para onde foi</h2>' +
+    (g.total ? '<div class="pn-legenda"><span><i class="l-nec"></i>básico</span><span><i class="l-emo"></i>gosto</span></div>' : '') + '</div>' +
+    gosto + custoDeTrabalhoPainel(g) +
+    (linhas ? '<div class="pv-cats">' + linhas + '</div>' +
+      (sumiram.length ? '<p class="pn-sumiu">' + esc(A.naPassado) + ' também teve, e agora não: ' +
+        // cada "nome valor" numa peça só: "R$" de um lado da linha e o número do outro é valor quebrado
+        sumiram.map(function (c) { return '<span class="pv-nw">' + esc(c.nome) + ' ' + dinheiro(c.centavos) + '</span>'; }).join(' · ') + '</p>' : '')
+      : '<p class="pn-vazio">Nenhum gasto ' + (atual ? P.este : P.esse) + '. Quando lançar, ele aparece aqui, separado por categoria.</p>') +
     '</section>';
 
-  // 4. Ocasiões: na semana, as do mês dela; no mês e no ciclo, as do próprio período.
+  // ── 3. os lançamentos ──
+  const lanc = '<section class="bloco pv-lanc" id="pv-lanc" aria-label="Lançamentos"><div class="pn-cab"><h2 class="pn-titulo">Lançamentos</h2></div>' +
+    '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar: pneu, farmácia, 50…" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
+    '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
+
+  // ── no fim, por enquanto: Metas e Ocasiões (na semana, as do mês dela; no resto, as do período) ──
   const oDe = pnPeriodo === 'semana' ? mesDe(P.ate) + '-01' : P.de;
   const oAte = pnPeriodo === 'semana' ? mesDe(P.ate) + '-' + p2(diasNoMes(mesDe(P.ate))) : P.ate;
   const ocas = ocasioesEntre(oDe, oAte);
-  const ocasioes = '<section class="bloco pn-ocasioes"><h2 class="pn-titulo">Ocasiões ' + (pnPeriodo === 'semana' ? 'de ' + MESES[Number(oAte.slice(5, 7)) - 1] : P.esse.replace('no ', 'do ')) + '</h2>' +
+  const ocasioes = '<section class="bloco pn-ocasioes"><h2 class="pn-titulo">Ocasiões ' + (pnPeriodo === 'semana' ? 'de ' + MESES[Number(oAte.slice(5, 7)) - 1] : P.esse.replace('no ', 'do ').replace('na ', 'da ')) + '</h2>' +
     (ocas.length ? ocas.slice(0, 4).map(function (o) {
       const partes = Object.keys(o.cats).sort(function (a, b) { return o.cats[b] - o.cats[a]; });
       return '<div class="pn-oc"><div class="pn-oc-topo"><b>' + esc(o.nome) + '</b><strong>' + dinheiro(o.centavos) + '</strong></div>' +
@@ -2895,12 +2936,10 @@ function telaPainel() {
         }).join('') + '</div>' +
         '<p>' + partes.slice(0, 3).map(function (c) { return esc(c.toLowerCase()) + ' ' + dinheiro(o.cats[c]); }).join(' · ') + '</p></div>';
     }).join('')
-    : '<p class="pn-vazio pn-oc-curto">Nenhuma ocasião este mês.</p>') +   // v68: o tutorial ocupava um terço da tela
+    : '<p class="pn-vazio pn-oc-curto">Nenhuma ocasião ' + (pnPeriodo === 'semana' ? 'este mês' : P.esse) + '.</p>') +
     '</section>';
 
-  return '<div class="pn">' + topo + kpis +
-    '<div class="pn-grade"><div class="pn-col pn-esq">' + contasPainel(P) + metasPainel(P) + ocasioes + '</div>' +
-    '<div class="pn-col pn-dir">' + onde + ritmoPainel(P, Ainteiro, atual) + '</div></div></div>';
+  return '<div class="pn pv">' + topo + heroi + onde + passosPainel(P) + lanc + '<div class="pv-fim">' + metasPainel(P) + ocasioes + '</div></div>';
 }
 
 /* v52, 16/11: as METAS (a peça "Goals" do modelo azul dele). Lente: Richard Thaler, contabilidade
@@ -2969,62 +3008,8 @@ function guardeiColchao() {
     }, 'Guardar');
 }
 
-/** Um dos 4 números do topo. `bomSubir`: entrar e sobrar mais é bom; sair mais, não. */
-function kpiPainel(rotulo, agora, antes, bomSubir, A, comSinal) {
-  let comp = '';
-  if (antes && agora !== antes) {
-    const pct = Math.round(Math.abs(agora - antes) * 100 / Math.abs(antes));
-    const sobe = agora > antes;
-    comp = '<small class="pn-k-comp ' + (sobe === bomSubir ? 'bom' : 'atencao') + '">' + (sobe ? '▲ ' : '▼ ') + pct + '% vs ' + esc((A.comp || A.passado).replace(/^o |^a /, '')) + '</small>';
-  } else if (antes) comp = '<small class="pn-k-comp">igual ' + esc((A.comp || A.passado).replace(/^o /, 'ao ').replace(/^a /, 'à ')) + '</small>';
-  // 16/11: "no mês passado não teve" lia-se como "não entrou nada"; o que falta é registro.
-  // v56: a frase longa quebrava em 2 linhas nos 4 cartões e empurrava o Painel para baixo da tela.
-  // v60: a mesma frase 4 vezes era ruído; sem comparação, o número fica sozinho e a Leitura do topo diz uma vez.
-  return '<div class="pn-kpi"><span class="rotulo">' + rotulo + '</span>' +
-    '<strong>' + (comSinal && agora < 0 ? '−' : '') + dinheiro(Math.abs(agora)) + '</strong>' + comp + '</div>';
-}
-
-/** As contas do mês do período num anel: quantas já foram pagas. */
-function contasPainel(P) {
-  const h = hoje();
-  let mes = mesDe(P.ate), lista, pagas = 0, total = 0, pago = 0, falta = 0, deAntes = 0, titulo;
-  if (P.de <= h && h <= P.ate) {
-    /* v67 (25/11, um número, uma fonte): o período que tem hoje mostra o MESMO que a tela Contas
-       e o calc(): as contas do ciclo de hoje (contasDoCiclo) e as atrasadas (contasAtrasadas).
-       Antes o Painel contava pelo mês do fim do período: numa semana que virava o mês, ou com o
-       "Começo do mês" ligado, os dois diziam números diferentes. */
-    lista = contasVistas().filter(function (c) { return contaValeNoMes(c, mesDaContaNoCiclo(c)); });
-    const pend = contasDoCiclo(), atras = contasAtrasadas();
-    if (!lista.length && !atras.length) return '';
-    lista.forEach(function (c) { total += valorNaVista(c); });
-    const faltaCiclo = pend.reduce(function (a, x) { return a + x.centavos; }, 0);
-    pago = Math.max(0, total - faltaCiclo);
-    pagas = Math.max(0, lista.length - pend.length);
-    deAntes = atras.length;
-    falta = faltaCiclo + atras.reduce(function (a, x) { return a + x.centavos; }, 0);
-    mes = mesDe(h);
-    titulo = cicloLigado() ? 'Contas do ciclo' : 'Contas de ' + MESES[Number(mes.slice(5, 7)) - 1];
-  } else {
-    // Período passado: o retrato daquele mês, como era.
-    lista = contasVistas().filter(function (c) { return contaValeNoMes(c, mes); });
-    if (!lista.length) return '';
-    lista.forEach(function (c) {
-      const v = valorNaVista(c), f = faltaDaConta(c, mes);
-      total += v; pago += v - f; if (f === 0) pagas++;
-    });
-    falta = total - pago;
-    titulo = 'Contas de ' + MESES[Number(mes.slice(5, 7)) - 1];
-  }
-  const pct = total ? Math.round(pago * 100 / total) : 0, r = 34, vol = 2 * Math.PI * r;
-  return '<section class="bloco pn-contas"><h2 class="pn-titulo">' + titulo + '</h2>' +
-    '<div class="pn-contas-corpo"><svg class="pn-anel" viewBox="0 0 84 84" role="img" aria-label="' + pct + '% das contas pagas">' +
-      '<circle cx="42" cy="42" r="' + r + '" class="pn-anel-fundo"></circle>' +
-      '<circle cx="42" cy="42" r="' + r + '" class="pn-anel-cheio" stroke-dasharray="' + (vol * pct / 100).toFixed(1) + ' ' + vol.toFixed(1) + '" transform="rotate(-90 42 42)"></circle>' +
-      '<text x="42" y="47" text-anchor="middle">' + pct + '%</text></svg>' +
-    '<div><strong>' + pagas + ' de ' + lista.length + ' pagas</strong><small>' + dinheiro(pago) + ' de ' + dinheiro(total) + '</small>' +
-      '<small>Falta ' + dinheiro(falta) + (deAntes ? ' (com ' + deAntes + (deAntes === 1 ? ' de antes)' : ' de antes)') : '') + '</small></div></div>' +
-    '<a class="ver-todos" href="#/contas">Ver as contas</a></section>';
-}
+/* v80: kpiPainel (os 4 números do topo) e contasPainel (o anel "Contas do mês") saíram com o Painel novo:
+   o "Por gosto" virou o resumo de "Para onde foi", e as contas ficam em Contas e no Início. */
 
 /** A rosca é companhia da tabela, nunca sozinha: dá a forma do todo, a tabela dá o número. */
 function roscaPainel(linhas, total) {
@@ -3054,16 +3039,19 @@ function acumuladoEntre(de, ate, parar) {
 
 /* O ritmo: a soma do que saiu dia a dia neste período e no anterior, no mesmo gráfico. Linhas
    retas entre os dias: a curva arredondada do modelo azul inventa picos que não houve. */
-function ritmoPainel(P, A, atual) {
+function ritmoPainel(P, A, atual, dentro, semAntes) {
   const h = hoje();
   const ag = acumuladoEntre(P.de, P.ate, atual ? h : null), an = acumuladoEntre(A.de, A.ate);
   const n = Math.max(ag.length, an.length);
-  const temAntes = an.length > 0 && an[an.length - 1].v > 0;
+  const temAntes = !semAntes && an.length > 0 && an[an.length - 1].v > 0;   // v80: a mesma regra do herói
   const maior = Math.max(1, ag[ag.length - 1].v, temAntes ? an[an.length - 1].v : 0);
   // v57: no PC o ritmo mora num cartão de meia largura e altura fixa (grade sem rolagem): o
   // desenho passa a ter a proporção do cartão (~5,8:1), senão encolhia para caber e ficava miúdo.
-  const largo = !!(telaUnica && telaUnica.matches), baixa = largo && window.innerHeight < 760;
-  const W = baixa ? 560 : largo ? 820 : 380, H = baixa ? 74 : largo ? 100 : 210, e = largo ? 54 : 58, d = 14, t = largo ? 10 : 16, b = largo ? 22 : 30;
+  const largo = !!(telaUnica && telaUnica.matches) || !!dentro, baixa = !dentro && largo && window.innerHeight < 760;
+  // v80: dentro do herói (PC) o desenho tem a proporção da metade direita do herói
+  const W = dentro ? 560 : baixa ? 560 : largo ? 820 : 380, H = dentro ? 150 : baixa ? 74 : largo ? 100 : 210, d = 14,
+    // v80: a margem do eixo cresce com o maior rótulo ("R$ 6.189" não cabia em 46px e era cortado)
+    e = Math.max(largo ? 54 : 58, 16 + 7 * dinheiro(Math.round(maior / 100) * 100).replace(',00', '').length), t = largo ? 10 : 16, b = largo ? 22 : 30;
   const X = function (i) { return e + (n > 1 ? i * (W - e - d) / (n - 1) : 0); };
   const Y = function (v) { return t + (H - t - b) * (1 - v / maior); };
   const linha = function (pts) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.v).toFixed(1); }).join(' '); };
@@ -3078,7 +3066,7 @@ function ritmoPainel(P, A, atual) {
     // O eixo conta os dias do período (1, 2, 3...): o anterior pode ter um dia a mais.
     const dt = (ag[i] || an[i] || {}).data;
     if (!dt) return '';
-    return pnPeriodo === 'semana' ? SEM_CURTA[dataDe(dt).getDay()] : pnPeriodo === 'mes' ? String(i + 1) : String(diaDe(dt));
+    return pnPeriodo === 'semana' ? SEM_CURTA[dataDe(dt).getDay()] : pnPeriodo === 'mes' ? String(i + 1) : pnPeriodo === 'ano' ? dataCurta(dt) : String(diaDe(dt));
   };
   let eixo = '';
   const marcas = pnPeriodo === 'semana' ? ag.map(function (_, i) { return i; }) : [0, Math.floor((n - 1) / 2), n - 1];
@@ -3092,14 +3080,15 @@ function ritmoPainel(P, A, atual) {
     frase = (atual ? 'Até hoje' : 'No período') + ' saiu <b>' + dinheiro(vh) + '</b>' + (temAntes && va
       ? '; ' + esc(A.passado) + ', até o mesmo ponto, <b>' + dinheiro(va) + '</b>.'
       : temAntes ? '. ' + esc(A.naPassado) + ' ainda não havia registro até esse ponto.'
+      : semAntes ? '.'   // v80: o herói, logo ao lado, já diz por que não compara
       : '. ' + esc(A.passado.charAt(0).toUpperCase() + A.passado.slice(1)) + ' ainda não tem registro para comparar.');
   }
-  return '<section class="bloco pn-ritmo"><div class="pn-cab"><h2 class="pn-titulo">O ritmo do que saiu</h2>' +
+  return (dentro ? '<div class="pv-ritmo pn-ritmo"><div class="pn-cab"><h3 class="pv-ritmo-tit">O ritmo do que saiu</h3>' : '<section class="bloco pn-ritmo"><div class="pn-cab"><h2 class="pn-titulo">O ritmo do que saiu</h2>') +
     '<div class="pn-legenda"><span><i class="l-agora"></i>' + esc(P.este) + '</span>' + (temAntes ? '<span><i class="l-antes"></i>' + esc(A.passado.replace(/^o |^a /, '')) + '</span>' : '') + '</div></div>' +
     '<svg class="pn-r-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Soma do que saiu dia a dia, comparada com o período anterior">' + grade +
       (temAntes ? '<path d="' + linha(an) + '" class="pn-r-antes"></path>' : '') +
       (vistos.length ? '<path d="' + linha(vistos) + '" class="pn-r-agora"></path>' : '') + balao + eixo + '</svg>' +
-    (frase ? '<p class="pn-frase">' + frase + '</p>' : '') + '</section>';
+    (frase ? '<p class="pn-frase">' + frase + '</p>' : '') + (dentro ? '</div>' : '</section>');
 }
 
 // ── Contas ───────────────────────────────────────────────────────────────────
@@ -4201,8 +4190,8 @@ function lancar(tipo) {
   S.lancamentos.push(l);
   guardar();
   fecharFolhas();
-  // O lançamento novo é de hoje: a tela volta ao período corrente para ele aparecer.
-  refData = null;
+  // O lançamento novo é de hoje: a tela volta ao período corrente, sem filtro, para ele aparecer.
+  pnDesloca = 0; pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PASSO;
   buscaTexto = '';
   desenhar();
   // Lançado para a outra pessoa, não aparece nesta tela: o aviso diz para onde foi.
@@ -4939,9 +4928,43 @@ document.addEventListener('click', function (ev) {
   const ref = b.dataset.ref;
   switch (b.dataset.acao) {
     case 'lancar':          return abrirLancar();
-    case 'pn-periodo':      pnPeriodo = ref; pnDesloca = 0; return desenhar();
-    case 'pn-volta':        pnDesloca--; return desenhar();
-    case 'pn-avanca':       pnDesloca = Math.min(0, pnDesloca + 1); return desenhar();
+    case 'pn-periodo':      pnPeriodo = ref; pnDesloca = 0; pnMostra = PN_PASSO; return desenhar();
+    case 'pn-volta':        if (!podeVoltarPainel()) return; pnDesloca--; pnMostra = PN_PASSO; return desenhar();
+    case 'pn-avanca':       pnDesloca = Math.min(0, pnDesloca + 1); pnMostra = PN_PASSO; return desenhar();
+    // v80: tocar numa categoria de "Para onde foi" filtra os lançamentos (tocar de novo tira o filtro)
+    case 'pn-cat':
+      pnCat = pnCat.toLowerCase() === String(ref).toLowerCase() ? '' : ref;
+      pnMostra = PN_PASSO;
+      desenhar();
+      if (pnCat) { const l = document.getElementById('pv-lanc'); if (l && l.scrollIntoView) l.scrollIntoView({ block: 'start' }); }
+      return;
+    case 'pn-tipo':         pnTipo = ref; pnMostra = PN_PASSO; return pintarLancamentos();
+    case 'pn-sem-cat':      pnCat = ''; pnMostra = PN_PASSO; return desenhar();
+    // v80 (revisão): "Nada em Transporte · 8 em todo o histórico": o toque tira a categoria e o Entrou/Saiu
+    case 'pn-sem-filtro':   pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PASSO; return desenhar();
+    // v80 (revisão): "Mês a mês" desce ao mês no Painel; "Dia a dia" abre o dia no Início ("Outro dia"),
+    // que é onde o Dia mora desde a v80 (o Painel não tem o período Dia).
+    case 'pn-descer-mes': {
+      pnPeriodo = 'mes'; pnDesloca = deslocaAte('mes', ref); pnMostra = PN_PASSO;
+      desenhar();
+      const m = document.querySelector('main'); if (m) m.scrollTop = 0;
+      return window.scrollTo(0, 0);
+    }
+    case 'pn-descer-dia':
+      inicioDia = ref; inicioVista = ref === hoje() ? 'hoje' : 'dia';
+      location.hash = '#/inicio';
+      return;
+    case 'pn-mais':         pnMostra += PN_PASSO; return pintarLancamentos();
+    // v80 (04/12): a resposta à pergunta do custo de trabalho. Só este aparelho (S.config não vai ao banco).
+    case 'custo-trabalho': {
+      if (ref !== 'sim' && ref !== 'nao') return;
+      const antes = S.config.custoTrabalho;
+      S.config.custoTrabalho = ref; guardar(); desenhar();
+      return oferecerDesfazer(ref === 'sim' ? 'Transporte separado como custo de trabalho' : 'Certo, não pergunto de novo', function () {
+        if (antes === undefined) delete S.config.custoTrabalho; else S.config.custoTrabalho = antes;
+        guardar(); desenhar();
+      });
+    }
     case 'pn-ultima':       S.config.pnDesde = ref; pnPeriodo = 'livre'; pnDesloca = 0; guardar(); return desenhar();
     case 'nova-conta':      return novaConta();
     case 'novo-emprestimo': return novoEmprestimo(ref);
@@ -4959,12 +4982,6 @@ document.addEventListener('click', function (ev) {
     case 'restaurar':       return restaurarCopia();
     case 'ouvir':           return ouvir();
     case 'atalho':          return usarAtalho(ref);
-    case 'descer-mes':
-    case 'descer-dia':
-      periodoTipo = b.dataset.acao === 'descer-mes' ? 'mes' : 'dia';
-      refData = ref;
-      desenhar();
-      return window.scrollTo(0, 0);
     case 'conta':           return window.veroAbrirConta();
     case 'alterar-nome':    return window.veroAlterarNome();
     case 'carteira':        return window.veroCarteira(ref);
@@ -5009,11 +5026,6 @@ document.addEventListener('click', function (ev) {
     case 'apagar-lanc':     return apagarLancamento();
     case 'repetir':         return tocarRepetir(ref);
     case 'apagar-direto':   return comDesfazer(textoAoApagar(ref), function () { removerLancamento(ref); });
-    case 'andar':           return mudarPeriodo(Number(ref));
-    case 'periodo':
-      periodoTipo = ref;
-      refData = null;
-      return desenhar();
     case 'editar-conta':    return editarConta(ref);
     case 'apagar-conta-fixa': return comDesfazer('Conta apagada', function () { removerConta(ref); });
     case 'editar-emprestimo': return editarEmprestimo(ref);
@@ -5055,7 +5067,6 @@ document.addEventListener('click', function (ev) {
       inicioDia = ref;
       desenhar();
       return window.scrollTo(0, 0);
-    // Do Início, a ficha leva a Gastos já filtrado por aquele destino.
     case 'roda-proximo':    return avancarRoda();
     case 'pagina': {
       const pr = ref.split('|');
@@ -5063,22 +5074,21 @@ document.addEventListener('click', function (ev) {
       const cx = document.querySelector('[data-chave="' + pr[0] + '"]');
       return cx ? paginar(cx) : undefined;
     }
+    /* Do Início, o destino leva ao Painel já filtrado por aquela categoria (v80; antes, a tela Gastos).
+       Revisão de 04/12: no período que CONTÉM o dia aberto no Início. Em "Outro dia" de um mês passado,
+       abria o mês corrente, vazio. O "Mais N destinos" (ver-destinos) leva ao mesmo período, sem filtro. */
     case 'ver-destino':
-      buscaTexto = ref;
-      location.hash = '#/gastos';
+    case 'ver-destinos': {
+      const dia = periodoInicio().de;
+      pnPeriodo = periodoPadraoPainel(); pnDesloca = deslocaAte(pnPeriodo, dia);
+      pnCat = b.dataset.acao === 'ver-destino' ? ref : ''; pnTipo = 'todos'; buscaTexto = ''; pnMostra = PN_PASSO;
+      rolarPara = b.dataset.acao === 'ver-destino' ? 'pv-lanc' : 'pv-onde';
+      if (b.tagName === 'A') ev.preventDefault();
+      location.hash = '#/painel';
       return;
-    case 'filtrar':
-      paginaDe.lanc = 0;
-      buscaTexto = ref;
-      desenhar();
-      return document.getElementById('busca').scrollIntoView({ block: 'start' });
+    }
     case 'tema':            return trocarTema();
     case 'tema-escolher':   return escolherTema(ref);
-    case 'ver-todos-lista': {
-      verTodos[ref] = true;
-      const cx = document.querySelector('[data-paginar][data-chave="' + ref + '"]');
-      return cx ? paginar(cx) : undefined;
-    }
     case 'ocultar':
       S.config.oculto = !S.config.oculto;
       guardar();
@@ -5090,9 +5100,8 @@ document.addEventListener('click', function (ev) {
 document.addEventListener('input', function (ev) {
   if (ev.target.id === 'busca') {
     buscaTexto = ev.target.value;
-    document.getElementById('lista-lanc').innerHTML = listaHtml();
-    paginaDe.lanc = 0;
-    paginarTudo();
+    pnMostra = PN_PASSO;
+    pintarLancamentos();
   } else if (ev.target.id === 'lancar-frase') {
     preencherDaFrase(ev.target.value);
   } else if (ev.target.id === 'lancar-nota' && (!categoriaEscolhida || !naturezaEscolhida)) {
@@ -5106,7 +5115,12 @@ document.addEventListener('change', function (ev) {
   if (ev.target.id === 'pn-desde') {
     const v = ev.target.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '') || v > hoje()) return;
-    S.config.pnDesde = v; pnDesloca = 0; guardar();
+    S.config.pnDesde = v; pnDesloca = 0; pnMostra = PN_PASSO; guardar();
+    return desenhar();
+  }
+  // v80: a categoria escolhida na lista dos Lançamentos (a mesma que o toque em "Para onde foi" acende)
+  if (ev.target.id === 'pv-cat-sel') {
+    pnCat = ev.target.value; pnMostra = PN_PASSO;
     return desenhar();
   }
   if (ev.target.id === 'inicio-dia') {

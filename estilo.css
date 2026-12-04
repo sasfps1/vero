@@ -465,9 +465,6 @@ h2.secao {
 .fala.dele { align-self: flex-start; background: var(--surface-raised); }
 
 /* Lançamentos: mês, busca e o cabeçalho de cada dia. */
-.seletor-mes { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -6px -6px -4px; font-size: 15px; font-weight: 600; }
-.seta { width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; border-radius: 50%; }
-.seta:disabled { opacity: 0.38; cursor: default; }
 input.busca { margin: 12px 0 6px; }
 .soma-busca { font-size: 13px; font-weight: 600; padding: 8px 0 2px; }
 .tempo-busca { font-size: 13px; color: var(--on-surface-muted); padding: 2px 0 4px; }
@@ -823,7 +820,7 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
   main { grid-area: obra; max-width: 1188px; width: 100%; margin: 0; padding: 0 28px 28px; overflow-y: auto; height: 100%; }
   main > section.bloco { max-width: 760px; }
   .painel { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
-  .painel > .abas, .painel > .seletor-mes { order: 0; grid-column: 1 / -1; }
+  .painel > .abas { order: 0; grid-column: 1 / -1; }
   .por-dia { order: 7; grid-column: 1 / -1 !important; }
   .vence { order: 8; }
   .avisos { order: 9; }
@@ -831,11 +828,6 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
   .por-dia .barras { flex: 1 1 auto; min-height: 150px; }
   .vence, .avisos { grid-column: 1 / -1; }
   .fila { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  /* Gastos: os destinos e os lançamentos lado a lado, sem faixa vazia à direita. */
-  .painel.gastos .he { grid-column: 1 / -1; }
-  .painel.gastos .grupos { grid-column: span 5; order: 2; align-self: start; }
-  .painel.gastos .lancamentos { grid-column: span 7; order: 3; }
-  .painel.gastos:not(:has(.grupos)) .lancamentos { grid-column: 1 / -1; }
   .desfazer { left: auto; right: 28px; bottom: 28px; max-width: 420px; }
 }
 
@@ -972,7 +964,6 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
 .cobre b { color: var(--signal); font-weight: 600; }
 .barra-cobre { height: 4px; margin-top: 8px; border-radius: 99px; background: rgba(var(--tinta-rgb), 0.12); overflow: hidden; }
 .barra-cobre i { display: block; height: 100%; border-radius: 99px; background: var(--signal); }
-.painel.gastos > .filtros { justify-self: start; }
 
 /* ── CORES COM CARGO (04/11, "as cores que fazem sentido", decidido por ele) ─────────
    Nenhuma cor nova: a marca é navy, creme e gelo, e o impacto vem de dar a cada uma
@@ -1208,16 +1199,10 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
    (escolha dele). Celular: igual ao que era (.so-pc some, .tela-grade não faz nada). */
 .so-pc { display: none; }
 @media (min-width: 1180px) and (min-height: 600px) {
-  body:has(.painel.gastos) main, body:has(.tela-grade) main { overflow: hidden; padding-bottom: 14px; }
+  body:has(.tela-grade) main { overflow: hidden; padding-bottom: 14px; }
 
   /* a grade */
-  .painel.gastos, .tela-grade { height: 100%; gap: 10px; display: grid; align-items: stretch; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .painel.gastos { grid-template-rows: auto clamp(124px, 22vh, 190px) minmax(0, 1fr); grid-template-areas: "filtros mes mes" "heroi heroi rosca" "grupos lanc lanc"; }
-  .painel.gastos:has(.detalhe) { grid-template-areas: "filtros mes mes" "heroi heroi rosca" "detalhe grupos lanc"; }
-  .painel.gastos:not(:has(.g-rosca)) { grid-template-areas: "filtros mes mes" "heroi heroi heroi" "grupos lanc lanc"; }
-  .painel.gastos:has(.detalhe):not(:has(.g-rosca)) { grid-template-areas: "filtros mes mes" "heroi heroi heroi" "detalhe grupos lanc"; }
-  .painel.gastos:not(:has(.grupos)) { grid-template-areas: "filtros mes mes" "heroi heroi rosca" "lanc lanc lanc"; }
-  .painel.gastos:not(:has(.grupos)):not(:has(.g-rosca)) { grid-template-areas: "filtros mes mes" "heroi heroi heroi" "lanc lanc lanc"; }
+  .tela-grade { height: 100%; gap: 10px; display: grid; align-items: stretch; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tela-grade { grid-template-rows: clamp(124px, 22vh, 190px) minmax(0, 1fr); }
   .tela-grade.contas { grid-template-areas: "heroi heroi prox" "todas todas todas"; }
   .tela-grade.contas:has(.c-atras) { grid-template-areas: "heroi heroi prox" "atras todas todas"; }
@@ -1225,48 +1210,22 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
   .tela-grade.contas:has(.c-atras):not(:has(.c-prox)) { grid-template-areas: "heroi heroi heroi" "atras todas todas"; }
   .tela-grade.pessoas { grid-template-areas: "heroi heroi deve" "todas todas todas"; }
 
-  .painel.gastos > .filtros { grid-area: filtros; align-self: center; margin: 0; }
-  .painel.gastos > .seletor-mes { grid-area: mes; justify-self: end; align-self: center; display: inline-flex; gap: 14px; margin: 0; padding: 4px; border-radius: 99px; background: var(--surface-raised); }
-  .painel.gastos > .seletor-mes span { min-width: 150px; text-align: center; }
-  .painel.gastos > .he, .tela-grade > .he { order: 0; grid-column: auto; grid-area: heroi; }
-  .painel.gastos > .g-rosca { grid-area: rosca; }
-  .painel.gastos > .detalhe { grid-area: detalhe; }
-  .painel.gastos > .grupos { order: 0; grid-column: auto; grid-area: grupos; align-self: stretch; }
-  .painel.gastos > .lancamentos { order: 0; grid-column: auto; grid-area: lanc; }
+  .tela-grade > .he { order: 0; grid-column: auto; grid-area: heroi; }
   .c-prox { grid-area: prox; } .c-atras { grid-area: atras; } .c-todas { grid-area: todas; }
   .p-deve { grid-area: deve; } .p-todas { grid-area: todas; }
 
   /* NENHUMA caixa rola: o que não cabe vai para a página seguinte */
-  .painel.gastos > .bloco, .tela-grade > .bloco { min-height: 0; overflow: hidden; margin: 0; display: flex; flex-direction: column; padding-top: 14px; padding-bottom: 14px; }
+  .tela-grade > .bloco { min-height: 0; overflow: hidden; margin: 0; display: flex; flex-direction: column; padding-top: 14px; padding-bottom: 14px; }
   .so-pc { display: flex; }
   h2.so-pc { display: block; }
 
   /* a faixa azul: número à esquerda, a frase ao lado (a mesma do Início) */
-  .painel.gastos > .he, .tela-grade > .he { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr; column-gap: 28px; align-content: center; padding: 14px 24px; }
-  .painel.gastos > .he > .rotulo, .tela-grade > .he > .rotulo { grid-column: 1; grid-row: 1; }
-  .painel.gastos > .he > .numero-grande, .tela-grade > .he > .numero-grande { grid-column: 1; grid-row: 2; align-self: center; font-size: 58px; margin: 0; }
-  .painel.gastos > .he > .frase, .tela-grade > .he > .frase { grid-column: 2; grid-row: 1; align-self: end; margin: 0; font-size: 14px; }
-  .painel.gastos > .he > .frase + .frase { grid-row: 2; align-self: start; margin-top: 6px; }
-  .painel.gastos > .he > .frase:only-of-type, .tela-grade > .he > .frase:only-of-type { grid-row: 1 / 3; align-self: center; }
+  .tela-grade > .he { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr; column-gap: 28px; align-content: center; padding: 14px 24px; }
+  .tela-grade > .he > .rotulo { grid-column: 1; grid-row: 1; }
+  .tela-grade > .he > .numero-grande { grid-column: 1; grid-row: 2; align-self: center; font-size: 58px; margin: 0; }
+  .tela-grade > .he > .frase { grid-column: 2; grid-row: 1; align-self: end; margin: 0; font-size: 14px; }
+  .tela-grade > .he > .frase:only-of-type { grid-row: 1 / 3; align-self: center; }
 
-  /* Gastos: a rosca ao lado da faixa */
-  .painel.gastos > .g-rosca { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: center; }
-  .g-rosca .rosca { width: 104px; height: 104px; margin: 0; }
-  .g-rosca .rosca-centro span { font-size: 10px; max-width: 70px; }
-  .g-rosca .rosca-centro b { font-size: 21px; }
-  .g-legs { display: grid; gap: 2px; min-width: 0; }
-  .g-leg { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
-  .g-leg span { display: flex; align-items: center; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .g-leg small { color: var(--on-surface-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .g-leg b { font-variant-numeric: tabular-nums; }
-  .g-leg:hover, .g-leg:focus-visible { background: rgba(var(--tinta-rgb), .06); }
-  .painel.gastos .grupos .titulo-cartao, .painel.gastos .detalhe .titulo-cartao { margin-bottom: 6px; }
-  .painel.gastos .lancamentos .busca { margin: 8px 0 4px; }
-  .painel.gastos .lancamentos h3.dia { margin: 6px 0 0; }
-  /* a caixa dos lançamentos é larga: duas colunas, o dobro de linhas por página */
-  .painel.gastos .lancamentos #lista-lanc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-content: start; }
-  .painel.gastos .lancamentos #lista-lanc > h3, .painel.gastos .lancamentos #lista-lanc > p { grid-column: 1 / -1; }
-  .painel.gastos .linha.dupla.compacta, .painel.gastos .grupos .linha { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
 
   /* Contas: a próxima a vencer ao lado da faixa */
   .c-prox-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: auto; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -1433,12 +1392,12 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
 }
 @media (min-width: 1180px) and (max-width: 1339px) { .topo-texto span { display: none; } }
 @media (min-width: 1180px) and (min-height: 600px) {
-  .painel.inicio, .painel.gastos, .tela-grade { gap: 12px; }
-  .painel.inicio > .bloco, .painel.gastos > .bloco, .tela-grade > .bloco { padding-top: 16px; padding-bottom: 16px; }
-  .inicio .heroi, .painel.gastos > .he, .tela-grade > .he { padding: 16px 24px; }
+  .painel.inicio, .tela-grade { gap: 12px; }
+  .painel.inicio > .bloco, .tela-grade > .bloco { padding-top: 16px; padding-bottom: 16px; }
+  .inicio .heroi, .tela-grade > .he { padding: 16px 24px; }
   .grade-cartoes { gap: 12px; margin-top: 12px; }
   .grade-cartoes > .linha, .grade-cartoes > .pessoa-cartao { padding: 12px 16px; }
-  body:has(.painel.inicio) main, body:has(.painel.gastos) main, body:has(.tela-grade) main { padding-bottom: 16px; }
+  body:has(.painel.inicio) main, body:has(.tela-grade) main { padding-bottom: 16px; }
 }
 /* 4. Contas e Pessoas no computador: a caixa da lista abraça o que tem dentro em vez de
       esticar até o fim da tela (com poucas contas ficava mais de metade vazia). Cheia,
@@ -2232,7 +2191,7 @@ body .bloco.he {
 }
 body .bloco.he::before, body .bloco.he::after { display: none !important; }
 @media (min-width: 1180px) {
-  .painel.gastos .bloco.he .v3-leitura, .tela-grade.pessoas .bloco.he .v3-leitura { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(var(--ac-rgb), 0.14); }
+  .tela-grade.pessoas .bloco.he .v3-leitura { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(var(--ac-rgb), 0.14); }
 }
 @media (min-width: 1180px) {
   body .bloco.he .v3-leitura.so-pc { display: block; text-align: left; line-height: 1.5; }
@@ -2816,7 +2775,7 @@ html body header.topo .seletor-conta[hidden] { display: none !important; }
 
 /* (f) PC: nenhum cartão rola por dentro. A página (main, dentro da moldura) é que rola. */
 @media (min-width: 1180px) and (min-height: 600px) {
-  body:has(.painel.inicio.v3) main, body:has(.pn) main, body:has(.painel.gastos) main, body:has(.tela-grade.casa) main { overflow-y: auto !important; scrollbar-width: thin; scrollbar-color: rgba(var(--ac-rgb), 0.35) transparent; }
+  body:has(.painel.inicio.v3) main, body:has(.pn) main, body:has(.tela-grade.casa) main { overflow-y: auto !important; scrollbar-width: thin; scrollbar-color: rgba(var(--ac-rgb), 0.35) transparent; }
   /* Início */
   html body .painel.inicio.v3 { height: auto; grid-template-rows: auto auto; }
   html body .painel.inicio.v3 .v3-esq { overflow: visible; grid-template-rows: auto auto auto; }
@@ -2830,16 +2789,9 @@ html body header.topo .seletor-conta[hidden] { display: none !important; }
   html body .pn-grade section.bloco { min-height: auto; }
   html body .pn-grade .pn-metas .pn-metas-lista, html body .pn-grade .pn-tabela { max-height: none !important; overflow: visible !important; flex: none; }
   html body .pn-grade .pn-r-svg { flex: 1 1 auto; min-height: 170px; height: auto; }
-  /* Gastos */
-  html body .painel.gastos { height: auto; grid-template-rows: auto auto auto; align-items: start; }
-  html body .painel.gastos > .bloco { min-height: auto; overflow: visible; }
-  html body .painel.gastos #lista-lanc, html body .painel.gastos .lista-pag { max-height: none !important; overflow: visible !important; }
   /* Casa */
   html body .tela-grade.casa { height: auto; overflow: visible !important; }
 }
-/* o "Ver todos" que só expande (Gastos no PC) */
-.ver-todos-nav { display: flex; justify-content: center; margin-top: 10px; }
-.ver-todos-lista { min-height: 40px; border-radius: var(--raio-pilula); }
 
 /* v79 · revisão de 02/12
    (1) Contas no PC: sem a linha da Leitura o "Falta pagar" encolheu e a etiqueta que desce uma linha
@@ -2864,3 +2816,129 @@ html body header.topo .seletor-conta[hidden] { display: none !important; }
 .aviso-amanha.aviso-fora { margin: 10px 0 0; gap: 8px; }
 html body #tela .aviso-fora .aa-linha { min-height: 44px; padding: 9px 14px; border-radius: var(--raio-dentro) !important;
   background: var(--heroi-fundo); border: 1px solid rgba(158, 197, 232, 0.18); box-shadow: 0 10px 22px rgba(var(--sombra-rgb), 0.22); }
+
+/* ── v80 · 02/12 · O PAINEL É A CENTRAL (decisão dele por botão: "Gastos funde no Painel") ──────────
+   Barra de baixo: Início · Painel · + · Contas · Casa (5 colunas). O Painel em três níveis, uma
+   coluna no celular (1-2-3): o resultado, para onde foi, os lançamentos. Mesma borda, mesmos raios
+   (24 / 16 / pílula) e mesmos botões da v79: nada de forma nova. Nada rola por dentro nem para o lado. */
+@media (max-width: 1179px), (max-height: 599px) {
+  nav.barra { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+html body .pn.pv { height: auto; display: flex; flex-direction: column; gap: 12px; }
+html body .pn.pv > * { margin: 0; min-width: 0; }
+
+/* topo: um seletor de período só; as pílulas dividem a largura e cabem em 375px */
+.pv-periodo { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.pv-pilulas { display: flex; width: 100%; }
+.pv-pilulas button { flex: 1 1 auto; min-width: 0; padding: 8px 8px; min-height: 40px; font-size: 14px; white-space: nowrap; }
+.pv-datas { justify-content: space-between; }
+.pv-datas > span { flex: 1 1 auto; min-width: 0; text-align: center; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-periodo .pn-janela { margin: 0; text-align: center; }
+.pv-periodo .pn-desde { margin: 0; justify-content: center; }
+
+/* 1. o resultado */
+.pv-heroi .rotulo { display: block; }
+.pv-heroi .pv-numero { margin: 4px 0 12px; }
+.pv-dois b { white-space: nowrap; }
+.pv-comp { margin: 12px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--t2); }
+.pv-comp b { color: var(--t1); font-weight: 700; white-space: nowrap; }
+.pv-ritmo { display: none; }
+
+/* 2. para onde foi */
+.pv-onde .pn-cab { flex-wrap: wrap; }
+.pv-gosto { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 10px; padding: 12px 14px; border-radius: var(--raio-dentro); background: rgba(var(--tinta-rgb), 0.05); }
+.pv-gosto > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.pv-gosto-rot { font-size: 13px; font-weight: 600; color: var(--on-surface-muted); }
+.pv-gosto b { font-size: 19px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pv-gosto small { font-size: 12.5px; color: var(--on-surface-muted); }
+.pv-gosto p { margin: 0; font-size: 13px; color: var(--on-surface-muted); line-height: 1.45; }
+.pv-gosto p b { font-size: 13px; font-weight: 700; color: var(--on-surface); }
+.pv-cats { display: flex; flex-direction: column; gap: 2px; }
+.pv-cat { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-areas: "ico nome valor" ". trilho trilho"; column-gap: 12px; row-gap: 6px; align-items: center;
+  width: 100%; padding: 9px 8px; border: 0; border-radius: var(--raio-dentro); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pv-cat:hover { background: rgba(var(--tinta-rgb), 0.04); }
+.pv-cat.activo { background: rgba(var(--sinal-rgb), 0.12); box-shadow: inset 0 0 0 1px rgba(var(--sinal-rgb), 0.45); }
+.pv-cat-nome { grid-area: nome; min-width: 0; display: flex; flex-direction: column; }
+.pv-cat-nome b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-cat-nome small { font-size: 12px; color: var(--on-surface-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-cat-valor { grid-area: valor; display: flex; flex-direction: column; align-items: flex-end; }
+.pv-cat-valor b { font-weight: 700; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pv-dif { font-size: 12px; font-weight: 600; color: var(--on-surface-muted); white-space: nowrap; }
+.pv-trilho { grid-area: trilho; }
+.pv-nw { display: inline-block; white-space: nowrap; }   /* "Saúde R$ 94,50" numa peça só */
+
+/* 3. os lançamentos */
+.pv-lanc input.busca { margin: 10px 0 8px; }
+.pv-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pv-tipo { flex: 0 1 auto; }
+.pv-tipo button { padding: 8px 12px; min-height: 40px; font-size: 14px; white-space: nowrap; }
+.pv-tipo button small { font-size: 12px; font-weight: 600; opacity: 0.75; }
+html body #tela select.pv-cat-sel { flex: 1 1 150px; width: auto; min-width: 0; min-height: 40px; padding: 0 14px; border-radius: var(--raio-pilula) !important; font-weight: 600; cursor: pointer; }
+.pv-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 8px; padding: 0 14px; border-radius: var(--raio-pilula); border: 1px solid rgba(var(--sinal-rgb), 0.45);
+  background: rgba(var(--sinal-rgb), 0.12); color: var(--on-surface); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.pv-lanc #lista-lanc { overflow: visible; max-height: none; }
+.pv-mais-nav { display: flex; justify-content: center; margin-top: 12px; }
+.pv-mais { min-height: 44px; padding: 0 20px; border-radius: var(--raio-pilula); }
+.pv-mais small { margin-left: 6px; font-weight: 600; opacity: 0.75; }
+
+/* no fim, por enquanto: Metas e Ocasiões */
+.pv-fim { display: flex; flex-direction: column; gap: 12px; }
+.pv-fim > section.bloco { margin: 0; grid-area: auto !important; }   /* regras velhas davam grid-area "metas"/"ocasioes" fora da grade antiga */
+.pv .pn-metas .pn-metas-lista { max-height: none; overflow: visible; }
+
+/* no PC: o herói largo com o ritmo à direita; as categorias em 2 colunas; metas e ocasiões lado a lado */
+@media (min-width: 1180px) and (min-height: 600px) {
+  html body .pn.pv { gap: 16px; }
+  .pv-periodo { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+  .pv-pilulas { width: auto; }
+  .pv-pilulas button { flex: none; padding: 8px 16px; }
+  .pv-datas { justify-content: flex-start; }
+  .pv-datas > span { flex: none; min-width: 150px; }
+  .pv-periodo .pn-janela { margin-left: auto; text-align: right; }
+  .pv-periodo .pn-desde { flex-basis: 100%; justify-content: flex-start; }
+  html body #tela .pv-heroi { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); column-gap: 32px; align-items: center; padding: 20px 26px; }
+  .pv-heroi .pv-numero { font-size: 58px; }
+  .pv-ritmo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .pv-ritmo .pn-cab { align-items: baseline; }
+  .pv-ritmo-tit { margin: 0; font-size: 14px; font-weight: 700; color: var(--t1); }
+  .pv-ritmo .pn-r-svg { width: 100%; height: auto; }
+  .pv-ritmo .pn-frase { border-top: 0; padding-top: 0; font-size: 13px; color: var(--t2); }
+  .pv-ritmo .pn-frase b { color: var(--t1); }
+  .pv-cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 2px; }
+  .pv-gosto { flex-direction: row; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; }
+  .pv-fim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+}
+
+/* v80 · revisão de 04/12
+   (1) A soma da lista diz qual filtro vale; quando o filtro esconde o que existe, um toque o tira.
+   (3) A comparação do Saiu, logo abaixo da do Sobrou.
+   (4) "Mês a mês" (Ano) e "Dia a dia" (Semana), compactos, entre "Para onde foi" e "Lançamentos". */
+.pv-tirar { display: inline-flex; align-items: center; min-height: 36px; margin: 4px 0 0; padding: 0 14px; border-radius: var(--raio-pilula); border: 1px solid var(--outline-strong);
+  background: none; color: var(--on-surface); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; vertical-align: middle; }
+.pv-tirar:hover { background: rgba(var(--tinta-rgb), 0.05); }
+.pv-nada { line-height: 1.6; }
+.pv-comp + .pv-comp { margin-top: 4px; }
+.pv-passos .pn-cab { align-items: baseline; }
+.pv-passos-dica { font-size: 12px; color: var(--on-surface-muted); }
+.pv-passos-lista { display: flex; flex-direction: column; gap: 2px; }
+.pv-passo { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: var(--raio-dentro);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pv-passo:hover { background: rgba(var(--tinta-rgb), 0.04); }
+.pv-passo-nome { min-width: 0; display: flex; flex-direction: column; }
+.pv-passo-nome b { font-weight: 600; font-size: 14.5px; }
+.pv-passo-nome small { font-size: 12px; color: var(--on-surface-muted); }
+.pv-passo-valor { flex: none; font-weight: 700; font-size: 14.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (min-width: 1180px) and (min-height: 600px) {
+  .pv-passos-lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 2px; }
+}
+
+/* v80 · 04/12: a pergunta do custo de trabalho, no lugar da caixa, só quando os dados da pessoa mostram o padrão.
+   Mesmo cartão de dentro do "Por gosto" e os mesmos botões do "Seu dia" (primário + contorno, 2 colunas). */
+.pn-trabalho-pergunta { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; padding: 12px 14px; border-radius: var(--raio-dentro); border: 1px solid var(--outline-strong); }
+.pn-trabalho-pergunta p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--on-surface); }
+.pn-trabalho-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pn-trabalho-botoes .btn { min-height: 44px; padding: 0 12px; }
+@media (min-width: 1180px) and (min-height: 600px) {
+  .pn-trabalho-pergunta { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
+  .pn-trabalho-botoes { flex: none; grid-template-columns: auto auto; }
+}
