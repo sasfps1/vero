@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 80;
+const VERSAO = 81;
 let soMemoria = false;
 
 const VAZIO = {
@@ -69,6 +69,14 @@ function estrutura(d) {
 }
 
 let S = carregar();
+/* v81 (revisão de 05/12): até a v80 a folha abria JÁ ouvindo. Na v81 ela abre calada (L1.4). Quem chega da
+   v80 com dados (e nunca escolheu) recebe um aviso na folha, até 3 vezes, com "Abrir sempre ouvindo" a um
+   toque. App novo: sem aviso. S.config só vive neste aparelho. */
+const AVISO_MICROFONE_VEZES = 3;
+if (S.config.ouvirAoAbrir === undefined) {
+  if (S.lancamentos.length) S.config.avisoMicrofone = 0;
+  S.config.ouvirAoAbrir = false;
+}
 
 function guardar() {
   if (window.veroAoGuardar) window.veroAoGuardar();
@@ -130,18 +138,67 @@ function quintoDiaUtil(mes) {
   return data;
 }
 function salarioCorrigido(mes) { const c = S.config.ciclo && S.config.ciclo.corrigido; return (c && c[mes]) || ''; }
-function diaDoSalario(mes) { return salarioCorrigido(mes) || quintoDiaUtil(mes); }
+/* v81 (L1.6, plano profissional): o 5º dia útil deixou de ser o único jeito de receber. O ciclo aceita
+   dia X do mês, 5º dia útil, último dia útil, quinzenal (dois dias) e semanal (dia da semana). Quem
+   recebe por dia ou sem dia certo fica com o mês do calendário (ciclo desligado). Sem `tipo` gravado
+   (quem ligou antes da v81) é o 5º dia útil de sempre: nada muda para ele. Só neste aparelho. */
+function tipoDoCiclo() { const c = S.config.ciclo || {}; return ['quinto-util', 'dia', 'ultimo-util', 'quinzenal', 'semanal'].indexOf(c.tipo) >= 0 ? c.tipo : 'quinto-util'; }
+function cicloMensal() { return ['quinto-util', 'dia', 'ultimo-util'].indexOf(tipoDoCiclo()) >= 0; }
+function ultimoDiaUtil(mes) {
+  const a = Number(mes.slice(0, 4)), m = Number(mes.slice(5, 7));
+  for (let d = diasNoMes(mes); d > 1; d--) {
+    const data = mes + '-' + p2(d), w = new Date(a, m - 1, d).getDay();
+    if (w !== 0 && w !== 6 && !feriadoEm(data)) return data;
+  }
+  return mes + '-01';
+}
+function diaCerto(mes, dia) { return mes + '-' + p2(Math.min(Math.max(1, Number(dia) || 1), diasNoMes(mes))); }
+function pagamentoDoMes(mes) {
+  const c = S.config.ciclo || {}, t = tipoDoCiclo();
+  return t === 'dia' ? diaCerto(mes, c.dia) : t === 'ultimo-util' ? ultimoDiaUtil(mes) : quintoDiaUtil(mes);
+}
+function diaDoSalario(mes) { return salarioCorrigido(mes) || pagamentoDoMes(mes); }
 function vespera(data) { const x = dataDe(data); return iso(new Date(x.getFullYear(), x.getMonth(), x.getDate() - 1)); }
 function dataCurta(data) { return diaDe(data) + ' ' + MESES_CURTOS[Number(data.slice(5, 7)) - 1]; }
 /** O período que contém `data`. `mes` é o mês em que o ciclo abre (o do salário). */
 function cicloDe(data) {
   let mes = mesDe(data);
   if (!cicloLigado()) return { de: mes + '-01', ate: mes + '-' + p2(diasNoMes(mes)), mes: mes, nome: MESES[Number(mes.slice(5, 7)) - 1] + ' de ' + mes.slice(0, 4) };
+  const t = tipoDoCiclo(), c = S.config.ciclo;
+  if (t === 'semanal') {
+    // da última vez que caiu o dia da semana (hoje incluído) até a véspera da próxima
+    const x = dataDe(data), w = Math.min(6, Math.max(0, Number(c.semana) || 0));
+    const de = iso(new Date(x.getFullYear(), x.getMonth(), x.getDate() - ((x.getDay() - w + 7) % 7)));
+    const y = dataDe(de), ate = iso(new Date(y.getFullYear(), y.getMonth(), y.getDate() + 6));
+    return { de: de, ate: ate, mes: mesDe(de), nome: dataCurta(de) + ' a ' + dataCurta(ate) };
+  }
+  if (t === 'quinzenal') {
+    const ds = (Array.isArray(c.dias) ? c.dias : [5, 20]).map(Number).filter(function (n) { return n >= 1 && n <= 31; }).sort(function (a, b) { return a - b; });
+    const a = ds[0] || 5, b = ds[1] && ds[1] !== a ? ds[1] : Math.min(28, a + 15);
+    const A = diaCerto(mes, a), B = diaCerto(mes, b);
+    let de, ate;
+    if (data >= B) { de = B; ate = vespera(diaCerto(mesSeguinte(mes), a)); }
+    else if (data >= A) { de = A; ate = vespera(B); }
+    else { de = diaCerto(mesSomado(mes, -1), b); ate = vespera(A); }
+    return { de: de, ate: ate, mes: mesDe(de), nome: dataCurta(de) + ' a ' + dataCurta(ate) };
+  }
   if (data < diaDoSalario(mes)) mes = mesSomado(mes, -1);
   const de = diaDoSalario(mes), ate = vespera(diaDoSalario(mesSeguinte(mes)));
   return { de: de, ate: ate, mes: mes, nome: dataCurta(de) + ' a ' + dataCurta(ate) };
 }
-function rotuloDoMes() { return cicloLigado() ? 'Desde o salário' : 'No mês'; }
+/** "salário" quando o dinheiro cai uma vez por mês; "pagamento" na semana e na quinzena. */
+function nomeDoPagamento() { return cicloMensal() ? 'salário' : 'pagamento'; }
+function rotuloDoMes() { return cicloLigado() ? 'Desde o ' + nomeDoPagamento() : 'No mês'; }
+/* v81 (L1.5/L1.6): como a pessoa recebe ('dia', 'semana', 'quinzena', 'mes', 'varia' ou '' = não disse).
+   Só neste aparelho (S.config não vai ao banco). Quem ligou o ciclo antes da v81 e nunca respondeu
+   recebe uma vez por mês: é o que o ciclo dele já dizia. */
+function recebe() {
+  const r = S.config.recebe;
+  if (['dia', 'semana', 'quinzena', 'mes', 'varia'].indexOf(r) >= 0) return r;
+  return cicloLigado() ? (tipoDoCiclo() === 'semanal' ? 'semana' : tipoDoCiclo() === 'quinzenal' ? 'quinzena' : 'mes') : '';
+}
+/** Já entrou dinheiro no ciclo (ou a pessoa disse que recebe por dia)? Só aí cabe a Contenção. */
+function rendaJaEntrou(n) { return (n && n.entradas > 0) || recebe() === 'dia'; }
 
 /** Centimos -> partes, para o numero poder ser grande e os centimos pequenos. */
 function partes(c) {
@@ -211,15 +268,6 @@ function contaValeNoMes(c, mes) {
      Painel/Contas ignoravam a conta — os "R$ 40 fantasmas". Paga no mês, conta no mês. */
   if (c.pagos && c.pagos[mes]) return true;
   return c.ativa !== false && !(/^\d{4}-\d{2}$/.test(c.desde || '') && c.desde > mes);
-}
-/** v68: no PC, uma lista que não cabe no cartão rola por dentro (como a lista de hoje, v62),
-    em vez de esconder itens atrás de "+N" ou de páginas com 3 itens. */
-function rolarPorDentro(caixa, lista) {
-  if (!caixa || !lista) return;
-  const sobra = caixa.scrollHeight - caixa.clientHeight;
-  if (sobra <= 1) return;
-  lista.style.maxHeight = Math.max(140, lista.clientHeight - sobra - 4) + 'px';
-  lista.classList.add('rola-dentro');
 }
 
 /* 10/11 noite: a conta dividida existe UMA vez, na carteira de quem a cadastrou, mas pesa
@@ -394,10 +442,7 @@ function abertos(direcao) {
   });
 }
 
-/** O que EU devo e que pesa neste mes: prometido ate ao fim do mes, ou sem data. */
-function euDevoNoMes(mes) {
-  return euDevoAte(mes + '-' + p2(diasNoMes(mes)));
-}
+/** O que EU devo e que pesa até `limite`: prometido até lá, ou sem data. */
 function euDevoAte(limite) {
   return abertos('peguei')
     .filter(function (e) { return !e.prometida || e.prometida <= limite; })
@@ -454,9 +499,10 @@ function resumoDoMes(mes) {
   return resumoEntre(mes + '-01', mes + '-' + p2(diasNoMes(mes)));
 }
 
-/* v74 · RESERVA PARA O COLCHÃO (25/11). Porcentagem inteira (0, 5, 10, 15 ou 20) guardada em
-   S.config.reserva. Padrão 0: nada muda até ele ligar. Sai do livre, nunca das contas: as contas
-   fixas já têm a gaveta delas (contasFalta). */
+/* v74 · RESERVA (25/11). Porcentagem inteira (0, 5, 10, 15 ou 20) guardada em S.config.reserva.
+   Padrão 0: nada muda até a pessoa ligar. Sai do livre, nunca das contas: as contas fixas já têm a
+   gaveta delas (contasFalta). v81 (revisão 2 de 05/12): nasceu "para o colchão", que era a meta do
+   dono; na tela agora é "Separar uma parte do que entra" e "Separado neste período". */
 function reservaPct() { return Math.min(20, Math.max(0, Math.round(Number(S.config.reserva) || 0))); }
 function reservaSobre(entradas) { return Math.floor(entradas * reservaPct() / 100); }
 
@@ -497,13 +543,6 @@ function gastoPorDiaEntre(de, ate) {
   for (const l of lancamentosVistos()) {
     if (umDia && l.conta) continue;
     if (l.tipo === 'saida' && pos[l.data] !== undefined) dias[pos[l.data]].v += l.centavos;
-  }
-  return dias;
-}
-function gastoPorDia(mes) {
-  const dias = new Array(diasNoMes(mes)).fill(0);
-  for (const l of lancamentosVistos()) {
-    if (l.tipo === 'saida' && mesDe(l.data) === mes) dias[diaDe(l.data) - 1] += l.centavos;
   }
   return dias;
 }
@@ -965,7 +1004,10 @@ function desenhar() {
   });
   // v56 (Início v2): "Boa tarde, SAS" e, por baixo, "terça, 17 de novembro".
   const quem = haContas() ? nomeDaVaga(minhaVaga()) : '';
-  document.getElementById('topo-titulo').textContent = r === 'inicio' ? saudacao() + (quem ? ', ' + quem : '') : r === 'ajustes' ? 'Configurações' : r === 'pessoas' ? 'Casa' : r[0].toUpperCase() + r.slice(1);
+  document.getElementById('topo-titulo').textContent = r === 'inicio' ? saudacao() + (quem ? ', ' + quem : '') : r === 'ajustes' ? 'Configurações' : r === 'pessoas' ? nomeDaAbaCasa() : r[0].toUpperCase() + r.slice(1);
+  // v81 (L1.5): a aba se chama "Casa" para quem divide e "Pessoas" para quem usa só (resposta do primeiro uso)
+  const abaCasa = document.querySelector('nav.barra a[data-rota="pessoas"]');
+  if (abaCasa && abaCasa.lastChild && abaCasa.lastChild.nodeType === 3) abaCasa.lastChild.nodeValue = nomeDaAbaCasa();
   document.getElementById('topo-mes').textContent = r === 'inicio' ? dataDoTopo() : 'Dia ' + diaDe(hoje()) + ' de ' + MESES[Number(n.mes.slice(5, 7)) - 1];
   document.body.classList.toggle('rota-inicio', r === 'inicio');
   // Configurações não mudam de uma conta para a outra: lá o botão só confundiria.
@@ -1073,7 +1115,7 @@ function paginar(caixa) {
     if (j && k - nums[j - 1] > 1) html += '<span class="pag-gap">…</span>';
     html += '<button class="pag-n' + (k === atual ? ' activo' : '') + '" data-acao="pagina" data-ref="' + chave + '|' + k + '"' + (k === atual ? ' aria-current="page"' : '') + '>' + (k + 1) + '</button>';
   });
-  html += '<button class="pag-seta" data-acao="pagina" data-ref="' + chave + '|' + (atual + 1) + '"' + (atual < total - 1 ? '' : ' disabled') + ' aria-label="Página seguinte">' + icone('avancar') + '</button>';
+  html += '<button class="pag-seta" data-acao="pagina" data-ref="' + chave + '|' + (atual + 1) + '"' + (atual < total - 1 ? '' : ' disabled') + ' aria-label="Próxima página">' + icone('avancar') + '</button>';
   nav.innerHTML = html;
 }
 
@@ -1325,34 +1367,52 @@ function jaTemSaidas() {
    SEM COR NOVA E SEM VERMELHO (escolha dele, 17/11 15h02): o estado se lê pela FORMA (selo com
    contorno, bloco invertido) e pela palavra. Quem teme o número para de abrir o app (Olafsson &
    Pagel 2017; Epstein 2016): a fala orienta, nunca culpa. */
-function estadoDoDia(sobrouHoje, saldoMes, diasRestantes) {
+/* v81 (L1.6, plano profissional): a Contenção só vale quando JÁ ENTROU renda no ciclo, ou quando a pessoa
+   disse que recebe por dia (`jaEntrou`). Antes disso, quem recebe no dia 5 via no dia 4 "Contenção" e
+   "O mês está R$ 377,37 abaixo de zero": culpa antes de registrar o que ganha (o erro do "Herói sem
+   entradas", 11/09). Agora o estado é neutro: 'esperando', com o que já saiu. Sem o 4.º argumento,
+   tudo fica como era (as provas antigas e o resumo da noite de um dia com entrada). */
+function estadoDoDia(sobrouHoje, saldoMes, diasRestantes, jaEntrou) {
   if (saldoMes >= 0) return sobrouHoje > 0 ? { estado: 'folga' } : null;
+  if (jaEntrou === false && sobrouHoje <= 0) return { estado: 'esperando', saiu: -saldoMes };
   const deficit = -saldoMes, dias = Math.max(1, diasRestantes || 1);
   if (sobrouHoje > 0) return { estado: 'recuperacao', deficit: deficit, abateuPct: Math.max(1, Math.round(sobrouHoje / (deficit + sobrouHoje) * 100)) };
   return { estado: 'contencao', deficit: deficit, excessoDia: Math.max(0, -sobrouHoje), metaDia: Math.ceil(deficit / dias), dias: dias };
 }
-/** Dias do mês que faltam, contando hoje. */
-function diasRestantesNoMes() { const h = hoje(); return diasNoMes(h.slice(0, 7)) - diaDe(h) + 1; }
+/* v81 (revisão de 05/12): o estado do dia segue o MESMO período do herói (cicloDe), em todo lugar. Antes a
+   Contenção dividia o déficit do período pelos dias até o fim do MÊS do calendário ("até o dia 31"), e o
+   resumo da noite olhava o mês do calendário: quem recebe por semana via "Esperando a entrada" no herói e
+   "Para empatar o mês" na fala, na mesma tela. Ciclo desligado: o período é o mês, e nada muda. */
+/** Dias até o fim do período que contém `data` (hoje, se faltar), contando o próprio dia. */
+function diasAteFimDoPeriodo(data) { const d = data || hoje(); return Math.max(1, diasEntre(d, cicloDe(d).ate) + 1); }
+/** "até o dia 31" (mês do calendário) ou "até 10 dez" (fim do ciclo). */
+function ateOFimDoPeriodo(data) { const d = data || hoje(); return cicloLigado() ? 'até ' + dataCurta(cicloDe(d).ate) : 'até o dia ' + diasNoMes(mesDe(d)); }
+/** "o mês" (calendário ou ciclo mensal) ou "o período" (semana e quinzena). */
+function oPeriodo() { return cicloLigado() && !cicloMensal() ? 'o período' : 'o mês'; }
+function OPeriodo() { const p = oPeriodo(); return p[0].toUpperCase() + p.slice(1); }
 /** A linha do herói nos estados de atenção (no lugar do "No mês: entrou · saiu"). */
 function linhaEstadoDoDia(e) {
   if (!e || e.estado === 'folga') return '';
+  if (e.estado === 'esperando') return '<p class="heroi-mes heroi-estado esperando"><span class="selo-estado">' + NOME_ESTADO.esperando + '</span><span>' + fraseEsperando(e) + '</span></p>';
   if (e.estado === 'recuperacao') {
     return '<p class="heroi-mes heroi-estado recuperacao"><span class="selo-estado">' + icone('entrou') + 'Modo Recuperação</span>' +
-      '<span>Abateu <b>' + e.abateuPct + '%</b> do déficit · faltam <b>' + dinheiro(e.deficit) + '</b> para zerar o mês</span></p>';
+      '<span>Abateu <b>' + e.abateuPct + '%</b> do déficit · faltam <b>' + dinheiro(e.deficit) + '</b> para zerar ' + oPeriodo() + '</span></p>';
   }
-  const ultimo = diasNoMes(hoje().slice(0, 7));
   return '<p class="heroi-mes heroi-estado contencao"><span class="selo-estado">Contenção</span>' +
     '<span>' + (e.excessoDia ? 'Hoje saiu <b>' + dinheiro(e.excessoDia) + '</b> além do que entrou · ' : '') +
-    'para empatar o mês: <b>' + dinheiro(e.metaDia) + '</b> por dia até o dia ' + ultimo + '</span></p>';
+    'para empatar ' + oPeriodo() + ': <b>' + dinheiro(e.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '</span></p>';
 }
 
 /* v74 · FECHAR O DIA EM UM TOQUE (25/11). Pesquisa: BJ Fogg (Tiny Habits: um gesto pequeno,
    logo depois de algo que já acontece) e Thaler (contabilidade mental: o dia é uma caixinha
-   que se fecha). Das 19h às 23h59 o cartão vale para hoje; de 0h a 4h59, para ontem. Tom calmo. */
+   que se fecha). Das 19h às 23h59 o cartão vale para hoje; de 0h a 4h59, para ontem, só para quem
+   disse que o dia vira de madrugada (viraDeMadrugada). Tom calmo. */
 function diaParaFechar(hora) {
   const h = typeof hora === 'number' ? hora : new Date().getHours();
   if (h >= 19 && h <= 23) return hoje();
-  if (h >= 0 && h < 5) return dataMais(-1);
+  // v81 (revisão 2 de 05/12): "Seu dia de ontem" de madrugada só com o "Sim" (a data padrão é hoje para
+  // todo mundo: quem não respondeu ou disse "Não" lança à 01h como hoje, e o cartão de ontem contradizia o herói).
+  if (h >= 0 && h < 5) return viraDeMadrugada() ? dataMais(-1) : null;
   return null;
 }
 function cartaoSeuDia(hora) {
@@ -1382,7 +1442,7 @@ function fecharDia(d) {
 }
 /** A linha da reserva no herói: só aparece com a reserva ligada (acima de zero). */
 function linhaReserva(n) {
-  return n.reserva > 0 ? '<p class="reserva-linha">Separado para o colchão: <b>' + dinheiro(n.reserva) + '</b></p>' : '';
+  return n.reserva > 0 ? '<p class="reserva-linha">Separado neste período: <b>' + dinheiro(n.reserva) + '</b></p>' : '';
 }
 
 function telaInicio(n) {
@@ -1390,7 +1450,7 @@ function telaInicio(n) {
   const ficou = r.entradas - r.saidas;
   const pct = r.entradas > 0 ? Math.min(100, Math.round(r.saidas / r.entradas * 100)) : (r.saidas ? 100 : 0);
   const pctFicou = r.entradas > 0 ? Math.max(0, Math.round(ficou / r.entradas * 100)) : 0;
-  const est = inicioVista === 'hoje' ? estadoDoDia(ficou, n.entradas - n.saidas, diasRestantesNoMes()) : null;
+  const est = inicioVista === 'hoje' ? estadoDoDia(ficou, n.entradas - n.saidas, diasAteFimDoPeriodo(), rendaJaEntrou(n)) : null;
   const atencao = !!(est && est.estado !== 'folga');
   const classeEstado = (ficou > 0 && !atencao ? ' ganho' : '') + (est ? ' modo-' + est.estado : '');
 
@@ -1465,7 +1525,27 @@ function telaInicio(n) {
    Ordem: carteira · período · herói · O de sempre (1 toque) · Lançamentos de hoje · o resto
    do Início por baixo. A linha da lista é o botão de editar: o lápis e a lixeira saíram
    (apagar vive dentro da folha, e o Desfazer salva o toque errado). */
-const NOME_ESTADO = { folga: 'Folga Real', recuperacao: 'Modo Recuperação', contencao: 'Contenção' };
+const NOME_ESTADO = { folga: 'Folga Real', recuperacao: 'Modo Recuperação', contencao: 'Contenção', esperando: 'Esperando a entrada' };
+/** v81 (L1.5): a ficha "O que significa" do herói. O "?" é pequeno no desenho; a área de toque tem 44px (CSS). */
+function botaoSignifica() {
+  return '<button type="button" class="sig-btn" data-acao="significa" aria-label="O que significa">?</button>';
+}
+function abrirSignifica() {
+  const item = function (t, d) { return '<div class="sig-item"><b>' + t + '</b><p class="frase">' + d + '</p></div>'; };
+  abrirForm('O que significa',
+    item('Sobrou', 'O que entrou menos o que saiu no período que você escolheu (Hoje, Mês ou Outro dia). Conta fixa paga num dia não entra no Sobrou daquele dia: ela pertence ao mês.') +
+    item('Folga Real', 'O dia fechou com sobra e o mês está no positivo.') +
+    item('Modo Recuperação', 'O dia sobrou, mas o período ainda está abaixo de zero. O Vero mostra quanto falta para zerar.') +
+    item('Contenção', 'O dia não sobrou e o período está abaixo de zero. Vale depois que o dinheiro do período entrou, ou desde o primeiro dia para quem recebe por dia. O Vero mostra quanto por dia empata até o fim do período.') +
+    item('Esperando a entrada', 'Ainda não entrou dinheiro neste período. O Vero só mostra o que já saiu e espera a entrada para fazer a conta.') +
+    item('Somar dias', 'No calendário do Início, toque em "Somar dias" (ou segure o dedo num dia) e marque os dias: o Vero soma o que entrou e saiu neles.'),
+    function () { fecharFolhas(); }, 'Entendi');
+}
+/** v81 (L1.6): o herói antes de a renda do ciclo entrar. Diz o que já saiu, sem "abaixo de zero". */
+function fraseEsperando(e) {
+  const quando = cicloLigado() ? 'neste período' : 'este mês';
+  return 'Ainda não entrou dinheiro ' + quando + '. Até agora saiu <b>' + dinheiro(e.saiu) + '</b>. Quando a entrada cair, lance no + e o Vero refaz a conta.';
+}
 /** "+R$ 90,00" / "−R$ 22,50": o sinal fora do dinheiro, para o "esconder valores" valer. */
 function comSinal(c) { return (c > 0 ? '+' : c < 0 ? '−' : '') + dinheiro(Math.abs(c)); }
 /** Duas letras para o azulejo da linha: "Gás da moto" → "GA". */
@@ -1508,11 +1588,12 @@ function contaDoPode(n) {
 }
 function linhaHeroiV2(n, r, est, pctFicou, pode) {
   if (est && est.estado === 'recuperacao') {
-    return 'O dia abateu <b>' + est.abateuPct + '%</b> do déficit. Faltam <b>' + dinheiro(est.deficit) + '</b> para zerar o mês: segure os extras até lá.';
+    return 'O dia abateu <b>' + est.abateuPct + '%</b> do déficit. Faltam <b>' + dinheiro(est.deficit) + '</b> para zerar ' + oPeriodo() + ': segure os extras até lá.';
   }
   if (est && est.estado === 'contencao') {
-    return 'O mês está <b>' + dinheiro(est.deficit) + '</b> abaixo de zero. Para empatar: <b>' + dinheiro(est.metaDia) + '</b> por dia até o dia ' + diasNoMes(hoje().slice(0, 7)) + '.';
+    return OPeriodo() + ' está <b>' + dinheiro(est.deficit) + '</b> abaixo de zero. Para empatar: <b>' + dinheiro(est.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '.';
   }
+  if (est && est.estado === 'esperando') return fraseEsperando(est);
   if (inicioVista !== 'hoje') return r.entradas ? '<b>' + pctFicou + '%</b> do que entrou ficou.' : '';
   let t = rotuloDoMes() + ': <b>' + comSinal(n.entradas - n.saidas) + '</b> até hoje.';
   const logo = contasLogoDepois(n);
@@ -1532,10 +1613,13 @@ function heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) {
   // Coral só no déficit (Contenção, ou o mês fechado abaixo de zero); verde só no a favor
   // sem mês negativo por trás; no Modo Recuperação o número fica neutro: o dia foi bom,
   // mas não é para festejar.
-  const cor = e === 'contencao' || (ficou < 0 && inicioVista === 'mes') ? ' coral' : e === 'recuperacao' ? '' : ficou > 0 ? ' verde' : '';
+  // v81 (decisão do dono, 04/12 18h56): o vermelho SAI da Contenção. O déficit se lê pela forma (selo em
+  // bloco invertido) e pelo sinal (−), nunca por uma cor de culpa. O verde do "a favor" fica.
+  const cor = e === 'recuperacao' || e === 'contencao' || e === 'esperando' ? '' : ficou > 0 ? ' verde' : '';
   return '<section class="v2-heroi' + (e ? ' modo-' + e : '') + (e === 'folga' ? ' ganho' : '') + (pulso ? ' pulso' : '') + '" aria-label="Sobrou ' + esc(p.quando) + '">' +
     '<div class="v2-heroi-cabeca"><span class="v2-heroi-rotulo">Sobrou ' + p.quando + '</span>' +
-      (e && !(e === 'folga' && n.livre < 0) ? '<span class="v2-selo ' + e + '"><i></i>' + NOME_ESTADO[e] + '</span>' : '') + '</div>' +
+      (e && !(e === 'folga' && n.livre < 0) ? '<span class="v2-selo ' + e + '"><i></i>' + NOME_ESTADO[e] + '</span>' : '') +
+      botaoSignifica() + '</div>' +
     '<div class="v2-numero' + cor + '">' + (ficou > 0 ? '+' : ficou < 0 ? '−' : '') + numeroGrande(Math.abs(ficou)) + '</div>' +
     '<div class="v2-dois">' +
       '<div><span>Entrou</span><b class="' + (r.entradas ? 'v-verde' : '') + '">' + (r.entradas ? '+' : '') + dinheiro(r.entradas) + '</b></div>' +
@@ -1621,41 +1705,19 @@ function vazamentoDaSemana() {
     .sort(function (a, b) { return b.total - a.total; })[0];
   return top ? Object.assign(top, { nDias: Object.keys(top.dias).length }) : null;
 }
-function leituraDoVero(n, est) {
-  const v = vazamentoDaSemana();
-  if (v) return '<b>' + esc(v.nome) + '</b> ' + v.vezes + ' vezes em ' + quantosDias(v.nDias) + ' virou o <b class="v3-vaz">vazamento</b> da semana: <b>' + dinheiro(v.total) + '</b>.';
-  if (est && est.estado === 'contencao') return 'para empatar o mês, <b>' + dinheiro(est.metaDia) + '</b> por dia até o dia ' + diasNoMes(hoje().slice(0, 7)) + '.';
-  const prox = itensProximos().filter(function (it) { return it.tipo === 'conta' && it.data >= hoje(); })[0];
-  // v77: o livre já desconta esta conta; comparar com o valor dela descontava duas vezes
-  if (prox && n.livre >= 0) return 'a ' + esc(prox.nome) + ' (' + dinheiro(prox.centavos) + ') já cabe no que está livre.';
-  // v77: sem "O dinheiro está indo para o básico": gasto sem marca conta como básico, e a frase afirmava o que a pessoa não disse
-  return 'nenhum gosto se repetiu esta semana.';
-}
-function linhaDoMesV3() {
-  const h = hoje(), mes = h.slice(0, 7), ate = diaDe(h), vals = [];
-  let acc = 0;
-  for (let d = 1; d <= ate; d++) { const data = mes + '-' + p2(d), x = resumoEntre(data, data); acc += x.entradas - x.saidas; vals.push(acc); }
-  if (vals.length < 2) return '';
-  const W = 400, H = 44, mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals), amp = (mx - mn) || 1;
-  const pts = vals.map(function (v, i) { return [i * W / (vals.length - 1), 4 + (1 - (v - mn) / amp) * (H - 8)]; });
-  let d = 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
-  for (let i = 1; i < pts.length; i++) { const cx = ((pts[i - 1][0] + pts[i][0]) / 2).toFixed(1); d += ' C' + cx + ',' + pts[i - 1][1].toFixed(1) + ' ' + cx + ',' + pts[i][1].toFixed(1) + ' ' + pts[i][0].toFixed(1) + ',' + pts[i][1].toFixed(1); }
-  const ult = pts[pts.length - 1];
-  return '<svg class="v3-linha" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Como o mês andou até hoje">' +
-    '<path class="v3-area" d="' + d + ' L' + W + ',' + H + ' L0,' + H + ' Z"/><path class="v3-traco" d="' + d + '"/>' +
-    '<circle class="v3-ponto" cx="' + ult[0].toFixed(1) + '" cy="' + ult[1].toFixed(1) + '" r="4"/></svg>';
-}
 /* v62 (20/11, pedido dele: "entrou, saiu e sobrou devem ser a informação principal"): o herói do
    PC fica igual ao do celular. O número grande é SEMPRE o "Sobrou", com Entrou e Saiu logo abaixo;
    o estado do dia (pode gastar, recuperação, empatar o mês) desce para a frase de orientação.
    Mesmo lugar todo dia = o olho acha sem procurar. Vermelho só na Contenção, no selo e no ponto: o número fica neutro (v60). */
 function heroiPCv3(n, p, r, ficou, est, pode, pulso) {
-  const e = est && est.estado, ultimo = diasNoMes(hoje().slice(0, 7));
+  const e = est && est.estado;
   let sub;
   if (e === 'contencao') {
-    sub = 'Para empatar o mês: <b>' + dinheiro(est.metaDia) + '</b> por dia até o dia ' + ultimo + '. O mês está ' + dinheiro(est.deficit) + ' abaixo de zero.';
+    sub = 'Para empatar ' + oPeriodo() + ': <b>' + dinheiro(est.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '. ' + OPeriodo() + ' está ' + dinheiro(est.deficit) + ' abaixo de zero.';
   } else if (e === 'recuperacao') {
-    sub = 'O dia abateu <b>' + est.abateuPct + '%</b> do déficit. Faltam <b>' + dinheiro(est.deficit) + '</b> para zerar o mês.';
+    sub = 'O dia abateu <b>' + est.abateuPct + '%</b> do déficit. Faltam <b>' + dinheiro(est.deficit) + '</b> para zerar ' + oPeriodo() + '.';
+  } else if (e === 'esperando') {
+    sub = fraseEsperando(est);
   } else if (inicioVista === 'hoje' && contasLogoDepois(n)) {
     const logo = contasLogoDepois(n);
     sub = 'Até ' + dataCurta(logo.ate) + ' vencem mais <b>' + dinheiro(logo.soma) + '</b> em contas.';
@@ -1665,7 +1727,7 @@ function heroiPCv3(n, p, r, ficou, est, pode, pulso) {
     sub = r.entradas ? Math.max(0, Math.round(ficou / r.entradas * 100)) + '% do que entrou ficou.' : 'Nada entrou ' + p.curto + '.';
   }
   return '<section class="bloco v3-heroi' + (pulso ? ' pulso' : '') + (e ? ' modo-' + e : '') + '">' +
-    '<div class="v3-heroi-cabeca"><span class="v3-rot">Sobrou ' + p.quando + '</span>' + (e && !(e === 'folga' && n.livre < 0) ? '<span class="v3-selo ' + e + '"><i></i>' + NOME_ESTADO[e] + '</span>' : '') + '</div>' +
+    '<div class="v3-heroi-cabeca"><span class="v3-rot">Sobrou ' + p.quando + '</span>' + (e && !(e === 'folga' && n.livre < 0) ? '<span class="v3-selo ' + e + '"><i></i>' + NOME_ESTADO[e] + '</span>' : '') + botaoSignifica() + '</div>' +
     '<div class="v3-numero">' + (ficou > 0 ? '+' : ficou < 0 ? '−' : '') + numeroGrande(Math.abs(ficou)) + '</div>' +
     '<div class="v3-dois">' +
       '<div><span>Entrou</span><b>' + (r.entradas ? '+' : '') + dinheiro(r.entradas) + '</b></div>' +
@@ -1788,7 +1850,7 @@ function mesDasContas() {
 function cartaoContas(n) {
   // O que tem data vem primeiro: a ficha acesa é a que vence mais cedo, não a "sem data".
   const itens = itensProximos().sort(function (a, b) { return (a.semData ? 1 : 0) - (b.semData ? 1 : 0); }), h = hoje();
-  if (!n.faltaPagar && !itens.length) return '';
+  if (!n.contasFalta && !n.euDevo && !itens.length) return '';
   const fichas = itens.slice(0, 2).map(function (it, i) {
     const dd = it.semData ? null : diasEntre(h, it.data);
     const prazo = dd === null ? 'Sem data' : dd < 0 ? 'Venceu' : dd === 0 ? 'Hoje' : dd === 1 ? 'Amanhã' : 'Em ' + quantosDias(dd);
@@ -1806,8 +1868,9 @@ function cartaoContas(n) {
       '<div class="barra-cobre"><i style="width:' + pc + '%"></i></div></div>';
   }
   return '<section class="bloco contas-cartao">' +
-    '<div class="cabeca-linha"><span class="rotulo">Falta pagar no mês</span><a class="ver-todos" href="#/contas">Contas</a></div>' +
-    '<div class="numero-grande valor-medio">' + numeroGrande(n.faltaPagar) + '</div>' +
+    '<div class="cabeca-linha"><span class="rotulo">Falta pagar</span><a class="ver-todos" href="#/contas">Contas</a></div>' +
+    '<div class="numero-grande valor-medio" data-falta-pagar="' + n.contasFalta + '">' + numeroGrande(n.contasFalta) + '</div>' +
+    linhaDividas(n) +
     (n.aReceber ? '<small class="nota" data-cede="2">A receber ' + dinheiro(n.aReceber) + '</small>' : '') +
     (fichas ? '<div class="contas-fichas">' + fichas + '</div>' : '<p class="nota">Nada vence nos próximos 7 dias.</p>') +
     cobre + mesDasContas() +
@@ -2034,30 +2097,6 @@ function paraOndeA(p, g) {
     ⚠️ Seis tons de azul não se distinguem (medido a 31/10: diferença 5,5, o
     mínimo é 15). Só os dois maiores têm tom próprio; os outros ficam com o mesmo
     azul, separados pelo vão, e a lista ao lado diz quanto é cada um. */
-function secaoParaOnde(n) {
-  const g = paraOndeFoi(n.mes);
-  const cabeca = '<h2 class="titulo-cartao">Para onde foi</h2>';
-  if (!g.total) {
-    return '<section class="bloco para-onde">' + cabeca +
-      '<p class="vazio">Nada saiu este mês ainda. Lance um gasto e ele aparece aqui, pelo nome que você der.</p></section>';
-  }
-  // Até 6 destinos aparecem todos: juntar um só numa linha "Outras 1" não poupa nada.
-  const cabem = g.lista.length <= 6 ? 6 : 5;
-  const fatias = g.lista.slice(0, cabem);
-  const resto = g.lista.slice(cabem).reduce(function (a, it) { return a + it.centavos; }, 0);
-  if (resto) fatias.push({ nome: 'Outras ' + (g.lista.length - cabem), centavos: resto, resto: true });
-
-  let linhas = '';
-  fatias.forEach(function (it, i) {
-    const pct = Math.round(it.centavos / g.total * 100), tom = ['um', 'dois'][i] || 'resto';
-    linhas += '<div class="destino"><span class="ico' + (it.resto ? '' : classeCor(familiaDe(it.nome))) + '">' + icone(it.resto ? 'outros' : iconeDoGasto(it.nome)) + '</span>' +
-      '<span class="destino-nome"><i class="ponto ' + tom + '"></i>' + esc(it.nome) + '<small>' + pct + '%</small></span>' +
-      '<b>' + dinheiro(it.centavos) + '</b></div>';
-  });
-  return '<section class="bloco para-onde">' + cabeca + '<p class="frase">' + dinheiro(g.total) + ' este mês</p>' +
-    '<div class="rosca-e-lista">' + roscaHtml(fatias, g.total, 'Divisão do que saiu este mês. Os valores estão na lista.') +
-    '<div>' + linhas + '</div></div></section>';
-}
 
 /** A rosca em si: os dois maiores com tom próprio, o resto num azul só (ver acima).
     No centro, o maior destino e a parte dele. */
@@ -2403,6 +2442,9 @@ function secaoPorDia(n) {
   const maior = Math.max.apply(null, dias);
   if (!maior) return '';
   const iMaior = dias.indexOf(maior);
+  // v81 (L1.1): o dia de hoje dentro do ciclo, contando de 1. Faltava esta linha desde a v76: o "Mês"
+  // do Início lançava ReferenceError e travava a tela no celular (e em janela menor que 1180x600).
+  const d = lista.filter(function (x) { return x.data <= h; }).length;
   let barras = '';
   lista.forEach(function (x, i) {
     const v = x.v, futuro = x.data > h;
@@ -2421,26 +2463,6 @@ function secaoPorDia(n) {
     '<div class="eixo"><span>' + (d > 3 ? 'Dia 1' : '') + '</span><span class="eixo-hoje" style="left:' + Math.min(95, Math.max(5, (d - 0.5) / dias.length * 100)).toFixed(1) + '%">Hoje</span><span>' + (d < dias.length - 2 ? dias.length : '') + '</span></div></section>';
 }
 
-/** O que vence nos próximos 7 dias, cada um com o seu botão. O primeiro, o mais
-    atrasado ou o mais próximo, é o único aceso. A lista completa vive em Contas. */
-function secaoVence() {
-  const itens = itensProximos();
-  if (!itens.length) return '';
-  const h = hoje();
-  const cartoes = itens.map(function (it, i) {
-    const atrasada = it.data < h;
-    return '<div class="vence-item' + (i === 0 ? ' aceso' : '') + (atrasada ? ' atrasada' : '') + '">' +
-      '<span class="vence-nome"><span class="marca ' + it.marca + '"></span>' + esc(it.nome) + '</span>' +
-      '<strong>' + dinheiro(it.centavos) + '</strong>' +
-      '<small>' + (atrasada ? 'venceu ' + porExtensoData(it.data)
-        : it.semData ? 'sem data marcada' : it.data === h ? 'vence hoje' : 'vence ' + porExtensoData(it.data)) + '</small>' +
-      botao(it.acao || (it.tipo === 'conta' ? 'pagar' : 'devolvi'), it.ref, 'Paguei') +
-    '</div>';
-  }).join('');
-  return '<section class="bloco vence"><h2 class="titulo-cartao">Vence a seguir</h2>' +
-    '<p class="frase">Nos próximos 7 dias. O resto está em Contas e em Pessoas.</p>' +
-    '<div class="fila">' + cartoes + '</div></section>';
-}
 
 /* 16/11, pedido dele: quando ele paga a conta e marca a parte da Ana, "o próprio aplicativo
    já iria avisar ela que já foi debitado". Aviso = a saída que caiu na MINHA carteira, ligada
@@ -2655,21 +2677,6 @@ function corDaCategoria(nome) {
   const f = familiaDe(nome, 'saida');
   return f ? 'var(--cat-' + f + ')' : 'rgba(var(--tinta-rgb), 0.42)';
 }
-function diferencaPainel(agora, antes) {
-  const d = agora - antes;
-  if (!d) return '<span class="pn-dif">igual</span>';
-  if (!antes) return '<span class="pn-dif">novo</span>';
-  return '<span class="pn-dif ' + (d > 0 ? 'sobe' : 'desce') + '">' + (d > 0 ? '↑ ' : '↓ ') + dinheiro(Math.abs(d)) + '</span>';
-}
-
-/** v58: a frase do Painel. O peso do Gosto no que saiu, contra o período anterior; sem bronca. */
-function leituraPainel(g, ga, atual) {
-  if (!g.total) return 'nada saiu ' + (atual ? 'ainda' : 'neste período') + '.';
-  const pg = Math.round(g.emocao * 100 / g.total);
-  if (!ga.total) return 'o Gosto é <b>' + pg + '%</b> do que saiu. Não há gastos anotados no período anterior para comparar.';
-  const pa = Math.round(ga.emocao * 100 / ga.total);
-  return 'o Gosto é <b>' + pg + '%</b> do que saiu' + (pg === pa ? ', igual ao período anterior.' : ', ' + (pg < pa ? 'abaixo' : 'acima') + ' do período anterior (' + pa + '%).');
-}
 /** v58: a régua do mês das contas (no computador). Um traço por dia, hoje em gelo, cada conta
     pendurada no dia em que vence; as pagas apagadas. Duas contas a menos de 4 dias descem uma linha. */
 function reguaDasContas(mes) {
@@ -2848,7 +2855,7 @@ function telaPainel() {
   const topo = '<div class="pn-periodo pv-periodo"><div class="pn-pilulas pv-pilulas" role="group" aria-label="Período">' + pilulas + '</div>' +
     '<div class="pn-datas pv-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior"' + (podeVoltarPainel() ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
     '<span>' + esc(P.nome) + '</span>' +
-    '<button class="pn-seta" data-acao="pn-avanca" aria-label="Período seguinte"' + (atual ? ' disabled' : '') + '>' + icone('avancar') + '</button></div>' +
+    '<button class="pn-seta" data-acao="pn-avanca" aria-label="Próximo período"' + (atual ? ' disabled' : '') + '>' + icone('avancar') + '</button></div>' +
     // v63: no "Desde…", o seletor de data do próprio aparelho (sem teclado) e o atalho do dia em que o dinheiro caiu.
     (pnPeriodo === 'livre' ? (function () {
       const u = ultimaEntrada();
@@ -2916,116 +2923,199 @@ function telaPainel() {
 
   // ── 3. os lançamentos ──
   const lanc = '<section class="bloco pv-lanc" id="pv-lanc" aria-label="Lançamentos"><div class="pn-cab"><h2 class="pn-titulo">Lançamentos</h2></div>' +
-    '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar: pneu, farmácia, 50…" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
+    '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar por nome ou valor" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
     '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
 
-  // ── no fim, por enquanto: Metas e Ocasiões (na semana, as do mês dela; no resto, as do período) ──
-  const oDe = pnPeriodo === 'semana' ? mesDe(P.ate) + '-01' : P.de;
-  const oAte = pnPeriodo === 'semana' ? mesDe(P.ate) + '-' + p2(diasNoMes(mesDe(P.ate))) : P.ate;
-  const ocas = ocasioesEntre(oDe, oAte);
-  const ocasioes = '<section class="bloco pn-ocasioes"><h2 class="pn-titulo">Ocasiões ' + (pnPeriodo === 'semana' ? 'de ' + MESES[Number(oAte.slice(5, 7)) - 1] : P.esse.replace('no ', 'do ').replace('na ', 'da ')) + '</h2>' +
-    (ocas.length ? ocas.slice(0, 4).map(function (o) {
+  // v81 (L1.3): Metas e Ocasiões foram para Contas, como o LEIA-ME da v80 decidiu. O Painel termina em "Lançamentos".
+  return '<div class="pn pv">' + topo + heroi + onde + passosPainel(P) + lanc + '</div>';
+}
+
+/* v52, 16/11: as METAS (lente Richard Thaler, contabilidade mental: cada caixinha com o seu teto).
+   Passar do teto não fica vermelho: culpa faz abandonar. */
+/* ── v81 (L1.3, plano profissional): METAS DA PESSOA, não do dono ─────────────────────────────
+   Acabou o METAS_PADRAO (gostos R$ 150, "Moto" R$ 25 por dia, colchão R$ 500): quem não tem moto via
+   "Moto por dia de trabalho", e quem recebe por diária aparecia "163% acima" de um teto que nunca
+   escolheu. Agora a lista começa VAZIA, com "Nova meta": Juntar ou Gastar no máximo, nome, valor,
+   categoria opcional e período (semana, mês ou, só para quem disse que recebe por dia, por dia
+   trabalhado). As metas moram em Contas (com as Ocasiões), como o LEIA-ME da v80 já tinha decidido.
+   Dados: S.config.metasLista, só neste aparelho (S.config não vai ao banco). Quem já tinha ajustado as
+   metas na v80 (S.config.metas = { gostos, moto, colchao, guardado }) vê as MESMAS três, com o mesmo
+   nome e valor: elas viram metas dele, lidas daquele objeto sem apagar nada. */
+const META_PERIODOS = { semana: 'por semana', mes: 'por mês', dia: 'por dia trabalhado' };
+function metasDaPessoa() {
+  if (Array.isArray(S.config.metasLista)) return S.config.metasLista;
+  const m = S.config.metas;
+  if (!m || typeof m !== 'object') return [];
+  const v = function (k) { const x = Math.round(Number(m[k])); return x > 0 ? x : 0; };
+  return [
+    v('gostos') ? { id: 'm-gostos', tipo: 'gastar', nome: 'Meus gostos', centavos: v('gostos'), categoria: '__gosto', periodo: 'mes' } : null,
+    v('moto') ? { id: 'm-moto', tipo: 'gastar', nome: 'Moto por dia de trabalho', centavos: v('moto'), categoria: 'Transporte', periodo: 'dia' } : null,
+    v('colchao') ? { id: 'm-colchao', tipo: 'juntar', nome: 'Colchão guardado', centavos: v('colchao'), guardado: v('guardado') } : null
+  ].filter(Boolean);
+}
+/** Grava a lista nova (a partir daqui a lista é a da v81) com Desfazer: comDesfazer não repõe S.config. */
+function mudarMetas(texto, fazer) {
+  const antes = S.config.metasLista === undefined ? undefined : JSON.stringify(S.config.metasLista);
+  const lista = JSON.parse(JSON.stringify(metasDaPessoa()));
+  fazer(lista);
+  S.config.metasLista = lista;
+  guardar(); fecharFolhas(); desenhar();
+  oferecerDesfazer(texto, function () {
+    if (antes === undefined) delete S.config.metasLista; else S.config.metasLista = JSON.parse(antes);
+    guardar(); desenhar();
+  });
+}
+/** A meta "por dia trabalhado" só existe para quem disse que recebe por dia (no primeiro uso, em
+    Ajustes ou no "Sim" da pergunta abaixo). Igual ao custo de trabalho da v80: o padrão nos dados
+    faz a pergunta, a pessoa decide. */
+function podeMetaPorDia() { return recebe() === 'dia'; }
+const DIARIA_JANELA = 30, DIARIA_DIAS_MIN = 12;
+/** Entrou dinheiro (sem empréstimo) em 12 ou mais dos últimos 30 dias? É o padrão de quem recebe por dia. */
+function padraoRendaDiaria() {
+  const ate = hoje(), de = iso(new Date(dataDe(ate).getTime() - (DIARIA_JANELA - 1) * 86400000)), dias = {};
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo === 'entrada' && !l.emprestimo && l.data >= de && l.data <= ate) dias[l.data] = true;
+  });
+  const n = Object.keys(dias).length;
+  return { dias: n, tem: n >= DIARIA_DIAS_MIN };
+}
+function perguntaDiaria() {
+  if (recebe() || S.config.perguntouDiaria || !padraoRendaDiaria().tem) return '';
+  return '<div class="pergunta-vero"><p>Seu dinheiro entra quase todo dia. Você recebe por dia trabalhado?</p>' +
+    '<div class="pergunta-botoes"><button class="btn primario" data-acao="recebe-diaria" data-ref="sim">Sim, por dia</button>' +
+    '<button class="btn contorno" data-acao="recebe-diaria" data-ref="nao">Não</button></div></div>';
+}
+/** O andamento de uma meta, em números da própria função central (paraOndeEntre / lancamentosVistos). */
+function andamentoMeta(m) {
+  const h = hoje();
+  // v81 (revisão de 05/12): o valor não quebra entre "R$" e o número (em 375 a linha caía em "restam R$ | 204,10")
+  const valor = function (c) { return '<span class="sem-quebra">' + dinheiro(c) + '</span>'; };
+  if (m.tipo === 'juntar') {
+    const g = Math.max(0, Math.round(Number(m.guardado) || 0));
+    return { valor: g, alvo: m.centavos, frase: g >= m.centavos ? 'meta cumprida' : 'faltam ' + valor(m.centavos - g), passou: false };
+  }
+  const per = m.periodo === 'semana' ? semanaDe(h) : { de: mesDe(h) + '-01', ate: mesDe(h) + '-' + p2(diasNoMes(mesDe(h))) };
+  const conta = function (l) {
+    if (l.tipo !== 'saida' || l.conta || l.emprestimo || emprestimoDeOrigem(l) || l.data < per.de || l.data > h) return false;
+    if (m.categoria === '__gosto') return naturezaDe(l) === 'emocao';
+    return !m.categoria || String(categoriaDe(l) || '').toLowerCase() === String(m.categoria).toLowerCase();
+  };
+  let soma = 0; const trabalhou = {};
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo === 'entrada' && !l.emprestimo && l.data >= per.de && l.data <= h) trabalhou[l.data] = true;
+    if (conta(l)) soma += l.centavos;
+  });
+  if (m.periodo === 'dia') {
+    const dias = Object.keys(trabalhou).length, porDia = dias ? Math.round(soma / dias) : 0;
+    const em = dias === 1 ? '1 dia trabalhado' : dias + ' dias trabalhados';
+    return { valor: porDia, alvo: m.centavos, passou: porDia > m.centavos,
+      frase: !dias ? 'nenhum dia com entrada este mês' : porDia > m.centavos ? 'média de ' + valor(porDia) + ' em ' + em + ': passou ' + valor(porDia - m.centavos) + ' por dia do que você se deu'
+        : 'média de ' + valor(porDia) + ' em ' + em + ': no ritmo' };
+  }
+  if (soma > m.centavos) return { valor: soma, alvo: m.centavos, passou: true, frase: 'passou ' + valor(soma - m.centavos) + ' do que você se deu' };
+  // "no ritmo" = o que já saiu não passa da parte do período que já andou (com 10% de folga)
+  const total = diasEntre(per.de, per.ate) + 1, andou = diasEntre(per.de, h) + 1;
+  const ritmo = soma <= m.centavos * Math.min(1, andou / total + 0.1);
+  return { valor: soma, alvo: m.centavos, passou: false, frase: (ritmo ? 'no ritmo' : 'acima do ritmo') + ' · restam ' + valor(m.centavos - soma) };
+}
+function metasHtml() {
+  const lista = metasDaPessoa(), reserva = calc().reserva;
+  const linhas = lista.map(function (m) {
+    const a = andamentoMeta(m), pct = a.alvo ? Math.round(a.valor * 100 / a.alvo) : 0;
+    const sub = m.tipo === 'juntar' ? 'Juntar' : 'No máximo ' + (META_PERIODOS[m.periodo] || 'por mês') + (m.categoria === '__gosto' ? ' · gosto' : m.categoria ? ' · ' + esc(m.categoria) : '');
+    return '<div class="pn-meta meta-linha"><div class="pn-meta-topo">' + tituloEditavel('meta-editar', esc(m.id), '<b>' + esc(m.nome) + '</b>') +
+        '<span class="sem-quebra">' + dinheiro(a.valor) + ' <small>de ' + dinheiro(a.alvo) + '</small></span></div>' +
+      '<div class="pn-meta-barra' + (a.passou ? ' passou' : '') + '" role="img" aria-label="' + pct + '% de ' + esc(m.nome) + '"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
+      '<small class="pn-meta-sub">' + sub + ' · ' + a.frase + '</small>' +
+      (m.tipo === 'juntar' ? '<button class="btn pequeno contorno meta-guardei" data-acao="meta-guardei" data-ref="' + esc(m.id) + '">Guardei</button>' : '') +
+    '</div>';
+  }).join('');
+  return '<section class="bloco c-metas" data-paginar=".lista-pag" data-chave="metas"><h2 class="secao"><span class="rotulo">Metas</span>' +
+      '<button class="btn pequeno" data-acao="meta-nova">Nova meta</button></h2>' +
+    '<div class="lista-pag">' + perguntaDiaria() +
+    // a reserva de Ajustes aparecia na meta do colchão do dono; agora numa linha só dela, sem o nome dele
+    (reserva > 0 ? '<p class="frase c-metas-reserva">Separado neste período: <b>' + dinheiro(reserva) + '</b></p>' : '') +
+    (linhas || '<p class="vazio c-metas-vazio">Nenhuma meta ainda. Crie uma para juntar dinheiro ou para dar um teto a um gasto.</p>') +
+    ocasioesLinhas() + '</div></section>';
+}
+/** v81: as Ocasiões vieram do Painel para Contas, no período de hoje (o ciclo, ou o mês). */
+function ocasioesLinhas() {
+  const ci = cicloDe(hoje()), ocas = ocasioesEntre(ci.de, ci.ate);
+  return '<h3 class="dia c-oc-tit">Ocasiões ' + (cicloLigado() ? 'deste período' : 'de ' + nomeDoMes(ci.mes)) + '</h3>' +
+    (ocas.length ? ocas.slice(0, 6).map(function (o) {
       const partes = Object.keys(o.cats).sort(function (a, b) { return o.cats[b] - o.cats[a]; });
       return '<div class="pn-oc"><div class="pn-oc-topo"><b>' + esc(o.nome) + '</b><strong>' + dinheiro(o.centavos) + '</strong></div>' +
         '<small>' + (o.de === o.ate ? 'dia ' + diaDe(o.de) + ' de ' + MESES[Number(o.de.slice(5, 7)) - 1] : dataCurta(o.de) + ' a ' + dataCurta(o.ate)) + '</small>' +
         '<div class="pn-pedacos">' + partes.map(function (c) {
-          // O listrado continua a querer dizer emoção também aqui (revisor, 14/11).
           const e = o.emo[c] || 0, cor = corDaCategoria(c);
           return (o.cats[c] - e ? '<span style="flex:' + (o.cats[c] - e) + ';background:' + cor + '"></span>' : '') +
             (e ? '<span class="pn-p-emo" style="flex:' + e + ';--c:' + cor + '"></span>' : '');
         }).join('') + '</div>' +
         '<p>' + partes.slice(0, 3).map(function (c) { return esc(c.toLowerCase()) + ' ' + dinheiro(o.cats[c]); }).join(' · ') + '</p></div>';
-    }).join('')
-    : '<p class="pn-vazio pn-oc-curto">Nenhuma ocasião ' + (pnPeriodo === 'semana' ? 'este mês' : P.esse) + '.</p>') +
-    '</section>';
-
-  return '<div class="pn pv">' + topo + heroi + onde + passosPainel(P) + lanc + '<div class="pv-fim">' + metasPainel(P) + ocasioes + '</div></div>';
+    }).join('') : '<p class="pn-vazio pn-oc-curto">Nenhuma ocasião ainda. Ao lançar, escreva a ocasião (uma festa, uma viagem) e ela aparece aqui somada.</p>');
 }
-
-/* v52, 16/11: as METAS (a peça "Goals" do modelo azul dele). Lente: Richard Thaler, contabilidade
-   mental: cada caixinha com o seu teto. O teto é dele (sugerido a partir da média dele, muda em
-   "Ajustar"); passar do teto não fica vermelho: a pesquisa de hoje diz que culpa faz abandonar.
-   ⚠️ Guardado neste aparelho (S.config.metas), não no banco: celular e computador têm cada um o seu
-   até existir a tabela de metas. */
-const METAS_PADRAO = { gostos: 15000, moto: 2500, colchao: 50000, guardado: 0 };
-function metas() { return Object.assign({}, METAS_PADRAO, S.config.metas || {}); }
-function metasPainel(P) {
-  const m = metas(), mes = mesDe(P.ate), de = mes + '-01', ate = mes + '-' + p2(diasNoMes(mes));
-  let gostos = 0, transp = 0;
-  const trabalhou = {};
-  lancamentosVistos().forEach(function (l) {
-    if (l.tipo === 'entrada' && l.data >= P.de && l.data <= P.ate && !l.emprestimo) trabalhou[l.data] = true;
-    if (l.tipo !== 'saida' || l.conta || l.emprestimo) return;
-    if (l.data >= de && l.data <= ate && naturezaDe(l) === 'emocao') gostos += l.centavos;
-    if (l.data >= P.de && l.data <= P.ate && /transporte/i.test(categoriaDe(l) || '')) transp += l.centavos;
-  });
-  const dias = Object.keys(trabalhou).length, porDia = dias ? Math.round(transp / dias) : 0;
-  const linha = function (nome, valor, teto, sub, ref) {
-    const pct = teto ? Math.round(valor * 100 / teto) : 0;
-    return '<div class="pn-meta"><div class="pn-meta-topo"><b>' + nome + '</b><span>' + dinheiro(valor) + ' <small>de ' + dinheiro(teto) + '</small></span></div>' +
-      '<div class="pn-meta-barra' + (pct > 100 ? ' passou' : '') + '" role="img" aria-label="' + pct + '% do teto"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
-      '<small class="pn-meta-sub">' + pct + '% · ' + sub + '</small></div>';
-  };
-  const g = gostos <= m.gostos ? 'faltam ' + dinheiro(m.gostos - gostos) + ' até o teto de ' + MESES[Number(mes.slice(5, 7)) - 1]
-    : 'passou ' + dinheiro(gostos - m.gostos) + ' do teto: o mês que vem recomeça';
-  const t = !dias ? 'nenhum dia com entrada ' + P.esse : porDia <= m.moto ? 'média de ' + quantosDias(dias) + ' trabalhados, dentro do teto'
-    : 'média de ' + quantosDias(dias) + ' trabalhados, ' + dinheiro(porDia - m.moto) + ' acima do teto por dia';
-  const reservaMes = reservaSobre(resumoDoMes(mes).entradas);
-  const c = m.guardado >= m.colchao ? 'meta cumprida: o próximo degrau é deixar o dinheiro render'
-    : 'faltam ' + dinheiro(m.colchao - m.guardado) + ' para o primeiro colchão';
-  return '<section class="bloco pn-metas"><div class="pn-cab"><h2 class="pn-titulo">Metas</h2>' +
-      '<button class="btn pequeno fraco" data-acao="metas-ajustar">Ajustar</button></div>' +
-    '<div class="pn-metas-lista">' +
-    linha('Meus gostos', gostos, m.gostos, g) +
-    linha('Moto por dia de trabalho', porDia, m.moto, t) +
-    linha('Colchão guardado', m.guardado, m.colchao, c + (reservaMes ? ' · separado no mês: ' + dinheiro(reservaMes) : '')) + '</div>' +
-    '<button class="btn contorno pn-guardei" data-acao="metas-guardei">Guardei dinheiro no colchão</button></section>';
+function opcoesMetaCategoria(atual) {
+  const cats = ['', '__gosto'].concat(CAT_SAIDA, S.categorias.filter(function (c) { return CAT_ENTRADA.indexOf(c) < 0; }));
+  return cats.filter(function (c, i) { return cats.indexOf(c) === i; }).map(function (c) {
+    return '<option value="' + esc(c) + '"' + (c === (atual || '') ? ' selected' : '') + '>' + (c === '' ? 'Todos os gastos' : c === '__gosto' ? 'O que marquei como gosto' : esc(c)) + '</option>';
+  }).join('');
 }
-function ajustarMetas() {
-  const m = metas();
-  abrirForm('Ajustar as metas',
-    campoValor('mt-gostos', 'Meus gostos: teto por mês') + campoValor('mt-moto', 'Moto: teto por dia de trabalho') +
-    campoValor('mt-colchao', 'Colchão: quanto quer guardar') + campoValor('mt-guardado', 'Colchão: quanto já está guardado') +
-    '<p class="frase">Os gostos são o que você marca como "Gosto" ao lançar. A moto soma a categoria Transporte e divide pelos dias em que entrou dinheiro. Estas metas ficam neste aparelho.</p>',
+function abrirMeta(ref) {
+  const m = ref ? metasDaPessoa().find(function (x) { return x.id === ref; }) : null;
+  if (ref && !m) return;
+  const tipo = m ? m.tipo : 'juntar', per = m && m.periodo ? m.periodo : 'mes';
+  const periodos = ['semana', 'mes'].concat(podeMetaPorDia() || per === 'dia' ? ['dia'] : []);
+  abrirForm(m ? 'Editar meta' : 'Nova meta',
+    '<label class="campo"><span class="rotulo">Tipo</span><select id="mt-tipo">' +
+      '<option value="juntar"' + (tipo === 'juntar' ? ' selected' : '') + '>Juntar dinheiro</option>' +
+      '<option value="gastar"' + (tipo === 'gastar' ? ' selected' : '') + '>Gastar no máximo</option></select></label>' +
+    campoTexto('mt-nome', 'Nome', 'maxlength="40" placeholder="Ex.: Reserva, Lazer do mês"') +
+    campoValor('mt-valor', 'Valor') +
+    '<div id="mt-so-gastar"' + (tipo === 'gastar' ? '' : ' hidden') + '>' +
+      '<label class="campo"><span class="rotulo">Em quê (se quiser)</span><select id="mt-cat">' + opcoesMetaCategoria(m && m.categoria) + '</select></label>' +
+      '<label class="campo"><span class="rotulo">Período</span><select id="mt-periodo">' + periodos.map(function (p) {
+        return '<option value="' + p + '"' + (p === per ? ' selected' : '') + '>' + META_PERIODOS[p][0].toUpperCase() + META_PERIODOS[p].slice(1) + '</option>';
+      }).join('') + '</select></label></div>' +
+    '<div id="mt-so-juntar"' + (tipo === 'juntar' ? '' : ' hidden') + '>' + campoValor('mt-guardado', 'Já guardado (se tiver)') + '</div>' +
+    '<p class="frase">As metas ficam neste aparelho. Passar do valor não bloqueia nada: é só para você ver.</p>' +
+    (m ? botaoApagar('meta-apagar', m.id, 'Apagar esta meta') : ''),
     function () {
-      if (['mt-gostos', 'mt-moto', 'mt-colchao'].some(function (i) { return document.getElementById(i).value.trim() !== '' && !lerValor(i); })) return oferecerDesfazer('A meta precisa ser maior que zero.', null);   // v77: voltava ao valor antigo sem avisar
-      const novo = { gostos: lerValor('mt-gostos') || m.gostos, moto: lerValor('mt-moto') || m.moto, colchao: lerValor('mt-colchao') || m.colchao,
-        guardado: document.getElementById('mt-guardado').value.trim() === '' ? m.guardado : lerValor('mt-guardado') };
-      comDesfazer('Metas ajustadas', function () { S.config.metas = novo; guardar(); });
-    });
-  [['mt-gostos', m.gostos], ['mt-moto', m.moto], ['mt-colchao', m.colchao], ['mt-guardado', m.guardado]].forEach(function (x) {
-    document.getElementById(x[0]).value = (x[1] / 100).toFixed(2);
-  });
+      const t = document.getElementById('mt-tipo').value === 'gastar' ? 'gastar' : 'juntar';
+      const nome = document.getElementById('mt-nome').value.trim(), valor = lerValor('mt-valor');
+      if (!nome) return oferecerDesfazer('Falta o nome da meta.', null);
+      if (!valor) return oferecerDesfazer('A meta precisa de um valor maior que zero.', null);
+      const nova = { id: m ? m.id : 'm' + id(), tipo: t, nome: nome, centavos: valor };
+      if (t === 'gastar') { nova.categoria = document.getElementById('mt-cat').value; nova.periodo = META_PERIODOS[document.getElementById('mt-periodo').value] ? document.getElementById('mt-periodo').value : 'mes'; }
+      else nova.guardado = document.getElementById('mt-guardado').value.trim() === '' ? (m && m.guardado) || 0 : lerValor('mt-guardado');
+      mudarMetas(m ? 'Meta salva' : 'Meta criada', function (lista) {
+        const i = lista.findIndex(function (x) { return x.id === nova.id; });
+        if (i >= 0) lista[i] = nova; else lista.push(nova);
+      });
+    }, m ? 'Salvar' : 'Criar meta');
+  if (m) {
+    document.getElementById('mt-nome').value = m.nome;
+    document.getElementById('mt-valor').value = (m.centavos / 100).toFixed(2);
+    if (m.tipo === 'juntar' && m.guardado) document.getElementById('mt-guardado').value = (m.guardado / 100).toFixed(2);
+  }
 }
-function guardeiColchao() {
-  abrirForm('Guardei no colchão', campoValor('mt-mais', 'Quanto guardou agora') +
+function guardeiNaMeta(id) {
+  const m = metasDaPessoa().find(function (x) { return x.id === id; });
+  if (!m) return;
+  abrirForm('Guardei em ' + m.nome, campoValor('mt-mais', 'Quanto guardou agora') +
     '<p class="frase">Soma ao que já está guardado. Não sai do Sobrou: é dinheiro que continua seu, só separado.</p>',
     function () {
       const v = lerValor('mt-mais');
       if (!v) { fecharFolhas(); return; }
-      const m = metas();
-      comDesfazer('Guardou ' + dinheiro(v) + ' no colchão', function () { S.config.metas = Object.assign({}, m, { guardado: m.guardado + v }); guardar(); });
+      mudarMetas('Guardou ' + dinheiro(v) + ' em ' + m.nome, function (lista) {
+        const x = lista.find(function (y) { return y.id === id; });
+        if (x) x.guardado = (Math.round(Number(x.guardado) || 0)) + v;
+      });
     }, 'Guardar');
 }
 
 /* v80: kpiPainel (os 4 números do topo) e contasPainel (o anel "Contas do mês") saíram com o Painel novo:
    o "Por gosto" virou o resumo de "Para onde foi", e as contas ficam em Contas e no Início. */
 
-/** A rosca é companhia da tabela, nunca sozinha: dá a forma do todo, a tabela dá o número. */
-function roscaPainel(linhas, total) {
-  if (!total) return '';
-  const r = 52, vol = 2 * Math.PI * r;
-  let andou = 0;
-  const fatias = linhas.map(function (c) {
-    const parte = c.centavos / total * vol, cor = c.outras ? 'rgba(var(--tinta-rgb), 0.42)' : corDaCategoria(c.nome);
-    const arco = '<circle cx="70" cy="70" r="' + r + '" style="stroke:' + cor + '" stroke-dasharray="' + Math.max(0, parte - 2).toFixed(2) + ' ' + vol.toFixed(2) + '" stroke-dashoffset="' + (-andou).toFixed(2) + '" transform="rotate(-90 70 70)"></circle>';
-    andou += parte;
-    return arco;
-  }).join('');
-  return '<svg class="pn-rosca" viewBox="0 0 140 140" role="img" aria-label="Divisão do que saiu por categoria">' + fatias +
-    '<text x="70" y="66" text-anchor="middle" class="pn-rosca-rot">Saiu</text>' +
-    '<text x="70" y="86" text-anchor="middle" class="pn-rosca-val">' + dinheiro(Math.round(total / 100) * 100).replace(',00', '') + '</text></svg>';
-}
 
 /** Quanto já tinha saído até cada dia do período (a soma corre). */
 function acumuladoEntre(de, ate, parar) {
@@ -3093,13 +3183,6 @@ function ritmoPainel(P, A, atual, dentro, semAntes) {
 
 // ── Contas ───────────────────────────────────────────────────────────────────
 
-/** v77: diz o que falta e para quê. Antes era sempre "as contas passam do que entrou", mesmo quando era uma
-    dívida, e sem dizer que o que sobrou do mês anterior não entra nesta conta. */
-function fraseDoQueFalta(n) {
-  const o = [n.contasFalta ? 'as contas' : '', n.euDevo ? 'o que você deve' : '', n.reserva ? 'a reserva' : ''].filter(Boolean);
-  const que = !o.length ? 'fechar no zero' : o.length === 1 ? o[0] : o.slice(0, -1).join(', ') + ' e ' + o[o.length - 1];
-  return 'só com o dinheiro ' + (cicloLigado() ? 'deste período' : 'de ' + nomeDoMes(n.mes)) + ', faltam <b>' + dinheiro(-n.livre) + '</b> para ' + que + '. O que sobrou antes não entra nesta conta.';
-}
 function telaContas(n) {
   const mes = n.mes, h = hoje();
   const vistas = contasVistas().filter(function (c) { return contaValeNoMes(c, mesDaContaNoCiclo(c)); });
@@ -3172,9 +3255,12 @@ function telaContas(n) {
       '<small>' + (dd < 0 ? 'Venceu há ' + quantosDias(-dd) : dd === 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + quantosDias(dd) + ' · dia ' + prox.c.dia) + '</small>' +
       '<button class="btn contorno" data-acao="' + acaoDePagar(prox.c, prox.mes) + '" data-ref="' + esc(refDePagar(prox.c, prox.mes)) + '">Paguei ' + esc(prox.c.nome) + '</button></section>';
   }
+  // v81 (L1.7): "Falta pagar" é o MESMO número no Início e aqui (n.contasFalta, do calc). O que a pessoa
+  // deve ("peguei") vem numa linha própria, "Dívidas", também nas duas telas.
   return '<div class="tela-grade contas"><section class="bloco he">' +
       '<span class="rotulo">Falta pagar</span>' +
-      '<div class="numero-grande">' + numeroGrande(n.contasFalta) + '</div>' +
+      '<div class="numero-grande" data-falta-pagar="' + n.contasFalta + '">' + numeroGrande(n.contasFalta) + '</div>' +
+      linhaDividas(n) +
       '<p class="frase">' + doCiclo.length + ' de ' + vistas.length + ' contas por pagar ' + (cicloLigado() ? 'até ' + dataCurta(n.ciclo.ate) : 'este mês') + '.' +
         (atrasadas.length === 1 ? (cicloLigado() ? ' E 1 de antes do salário.' : ' E 1 de mês passado.') : atrasadas.length ? ' E ' + atrasadas.length + (cicloLigado() ? ' de antes do salário.' : ' de meses passados.') : '') + '</p>' +
       reguaDasContas(mes) +
@@ -3186,7 +3272,11 @@ function telaContas(n) {
       (linhas || linhasPagas ? (linhas ? '<div class="lista-pag grade-cartoes">' + linhas + '</div>' : '<p class="vazio">Tudo pago este mês.</p>') +
         (linhasPagas ? '<h3 class="c-pagas-tit">Já pagas</h3><div class="grade-cartoes c-pagas">' + linhasPagas + '</div>' : '')
         : '<p class="vazio">Nenhuma conta fixa cadastrada. Comece pelas que se repetem todo mês: aluguel, luz, água, internet.</p>') +
-    '</section></div>';
+    '</section>' + metasHtml() + '</div>';
+}
+/** v81 (L1.7): a dívida ("peguei", em aberto, a devolver no ciclo) numa linha própria, igual no Início e em Contas. */
+function linhaDividas(n) {
+  return n.euDevo ? '<p class="linha-dividas" data-dividas="' + n.euDevo + '">Dívidas <b>' + dinheiro(n.euDevo) + '</b></p>' : '';
 }
 
 // ── Pessoas ──────────────────────────────────────────────────────────────────
@@ -3313,24 +3403,6 @@ function telaCasa(n, corpo) {
     '</div></details>';
   return '<div class="tela-grade casa">' + topo + acerto + quem + gaveta + '</div>';
 }
-function telaPessoasAntiga(n, corpo) {   // v68 e antes; guardada para voltar fácil, não é chamada
-  return '<div class="tela-grade pessoas"><section class="bloco he">' +
-      '<span class="rotulo">Têm a devolver a você</span>' +
-      '<div class="numero-grande">' + numeroGrande(n.aReceber) + '</div>' +
-      '<p class="frase">Este dinheiro não entra no que sobrou — enquanto não voltar, não é seu para gastar.</p>' +
-      '<p class="v3-leitura so-pc"><i></i><b>Leitura do Vero:</b> ' + (n.aReceber || n.euDevo
-        ? (n.aReceber ? 'há <b>' + dinheiro(n.aReceber) + '</b> para voltar' : 'ninguém tem nada a devolver') + (n.euDevo ? ' e <b>' + dinheiro(n.euDevo) + '</b> a devolver por vocês, já descontados do livre.' : '.')
-        : 'ninguém deve a vocês e vocês não devem a ninguém.') + '</p>' +
-    '</section>' +
-    '<section class="bloco p-deve"><h2 class="secao"><span class="rotulo">Você deve</span>' +
-      '<span class="numero-medio" style="margin:0">' + numeroMedio(n.euDevo) + '</span></h2>' +
-      '<div style="display:flex;gap:10px;margin-top:12px">' +
-        '<button class="btn" style="flex:1" data-acao="novo-emprestimo" data-ref="emprestei">Emprestei a alguém</button>' +
-        '<button class="btn" style="flex:1" data-acao="novo-emprestimo" data-ref="peguei">Peguei com alguém</button>' +
-      '</div></section>' +
-    (corpo ? '<section class="bloco p-todas" data-paginar=".lista-pag" data-chave="pessoas"><div class="lista-pag grade-cartoes">' + corpo + '</div></section>'
-      : pessoasVazio()) + '</div>';
-}
 
 /* v59 (19/11, pedido dele: "arrume esse vazio com a máxima inteligência"). Lente: Stephen Few e
    Edward Tufte (espaço sem dado é defeito; enche-se com dado útil, não com enfeite) + o estudo de
@@ -3430,7 +3502,7 @@ function ajustesCasa(c) {
       '<div class="ajuste-botoes">' + botao('convidar', '', 'Convidar') + botao('copiar-convite', '', 'Copiar link') + '</div></div>' : '') +
     (c.souDono ? linhaAjuste('Código vazou?', 'Troque, e o link antigo deixa de abrir a casa.', botao('novo-codigo', '', 'Trocar código')) : '')) +
     blocoAjuste('Carteiras',
-      '<p class="frase">Separe o dinheiro como fizer sentido: por pessoa ou por uso (Casa, Moto, Poupança).</p>' +
+      '<p class="frase">Separe o dinheiro como fizer sentido para você: por pessoa ou pelo uso que ele tem.</p>' +
       carts +
       '<button class="btn fraco nova-carteira" data-acao="nova-carteira">+ Nova carteira</button>' +
       linhaAjuste('Mostrar no Início', contaVista() === 'todos' ? 'Tudo junto, de todas as carteiras' : 'Só a carteira ' + esc(nomeDaVista()),
@@ -3448,16 +3520,17 @@ function ajustesLimite(n) {
     '<p class="frase" style="margin-top:10px">Com esta folga, o limite de hoje é ' + dinheiro(n.limite) + '.</p>');
 }
 
-/* v74 · RESERVA PARA O COLCHÃO: a gaveta automática. 0% é o padrão e não muda nada. */
-function ajustesColchao(n) {
+/* v74 · RESERVA: a gaveta automática. 0% é o padrão e não muda nada. v81 (revisão 2 de 05/12): saiu "colchão"
+   (a meta do dono), saiu a fórmula ("entradas − saídas − contas − o que devo − reserva") e "ciclo" virou "período". */
+function ajustesReserva(n) {
   const botoes = [0, 5, 10, 15, 20].map(function (p) {
     const ativo = reservaPct() === p;
     return '<button class="periodo' + (ativo ? ' activo' : '') + '" data-acao="reserva" data-ref="' + p + '" aria-pressed="' + ativo + '">' + p + '%</button>';
   }).join('');
-  return blocoAjuste('Separar para o colchão',
-    '<p class="frase">O livre é entradas − saídas − contas − o que devo − reserva, e a reserva é a % das entradas do ciclo (para baixo); as contas já têm gaveta própria e não descontam de novo.</p>' +
+  return blocoAjuste('Separar uma parte do que entra',
+    '<p class="frase">O Vero separa esta parte de tudo o que entra no período e não a conta como dinheiro para gastar. As contas fixas já ficam de lado por conta própria. Com 0%, nada muda. Vale neste aparelho.</p>' +
     '<div class="periodos cinco">' + botoes + '</div>' +
-    '<p class="frase" style="margin-top:10px">Separado neste ciclo: ' + dinheiro(n.reserva) + '.</p>');
+    '<p class="frase" style="margin-top:10px">Separado neste período: ' + dinheiro(n.reserva) + '.</p>');
 }
 /** A reserva muda o livre: o limite congelado do dia foi feito com a conta antiga. */
 function definirReserva(p) {
@@ -3466,21 +3539,121 @@ function definirReserva(p) {
   guardar();
 }
 
+/* ── v81 (L1.5/L1.6): "COMO VOCÊ RECEBE" no lugar do "Começo do mês" ──────────────────────────
+   As mesmas escolhas do primeiro uso, numa folha própria (a caixa de pergunta do navegador saiu). Quem já tinha o
+   ciclo ligado vê "Uma vez por mês, no 5º dia útil", que é o que o ciclo dele já fazia. */
+const SEMANA_DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function textoDoRecebe() {
+  const r = recebe(), c = S.config.ciclo || {};
+  if (r === 'dia') return 'Todo dia (por dia trabalhado)';
+  if (r === 'varia') return 'Varia, sem dia certo';
+  if (!cicloLigado()) return r === 'mes' ? 'Uma vez por mês · o Vero conta do dia 1 ao último' : r === 'semana' ? 'Toda semana · o Vero conta do dia 1 ao último' : 'Ainda não disse · o Vero conta do dia 1 ao último';
+  const t = tipoDoCiclo();
+  if (t === 'semanal') return 'Toda semana, ' + (SEMANA_DIAS[Number(c.semana) || 0] === 'sábado' || SEMANA_DIAS[Number(c.semana) || 0] === 'domingo' ? 'no ' : 'na ') + SEMANA_DIAS[Number(c.semana) || 0];
+  if (t === 'quinzenal') { const d = (c.dias || [5, 20]); return 'Duas vezes por mês, dias ' + d[0] + ' e ' + d[1]; }
+  return 'Uma vez por mês, ' + (t === 'dia' ? 'no dia ' + diaDe(diaCerto(mesDe(hoje()), c.dia)) : t === 'ultimo-util' ? 'no último dia útil' : 'no 5º dia útil');
+}
+const MODOS = { 'so-eu': 'Só eu', casa: 'A casa', trabalho: 'Eu e meu trabalho' };
+/** A aba de baixo: "Casa" para quem divide (e para quem não disse, como sempre foi), "Pessoas" para quem usa só. */
+function nomeDaAbaCasa() { return S.config.modo === 'so-eu' || S.config.modo === 'trabalho' ? 'Pessoas' : 'Casa'; }
 function ajustesCiclo() {
-  const lig = cicloLigado(), ci = cicloDe(hoje()), prox = mesSeguinte(ci.mes);
-  const salario = function (mes) {
-    return dataCurta(diaDoSalario(mes)) + (salarioCorrigido(mes) ? ' (corrigido à mão)' : ' (5º dia útil)');
-  };
+  const lig = cicloLigado(), ci = cicloDe(hoje()), mensal = lig && cicloMensal(), prox = mesSeguinte(ci.mes);
+  const nomeTipo = { 'quinto-util': '5º dia útil', dia: 'dia certo', 'ultimo-util': 'último dia útil' }[tipoDoCiclo()];
+  const salario = function (mes) { return dataCurta(diaDoSalario(mes)) + (salarioCorrigido(mes) ? ' (corrigido à mão)' : ' (' + nomeTipo + ')'); };
   // 10 = o exemplo dele ("sentar com a minha mulher, dia 10"); muda-se na própria agenda.
   const diaContas = Math.min(28, Number((S.config.ciclo && S.config.ciclo.diaContas) || 10));
   const primeira = (mesDe(hoje()) + '-' + p2(diaContas)) >= hoje() ? mesDe(hoje()) + '-' + p2(diaContas) : mesSomado(mesDe(hoje()), 1) + '-' + p2(diaContas);
-  return blocoAjuste('Começo do mês',
-    '<p class="frase">O mês do Vero pode começar quando o salário cai, e não no dia 1. O Vero calcula o 5º dia útil (segunda a sexta, sem feriados nacionais). Vale neste aparelho.</p>' +
-    linhaAjuste('Começar o mês no salário', lig ? 'Este mês: ' + ci.nome : 'Hoje o mês vai do dia 1 ao último', botao('ciclo', lig ? 'desligar' : 'ligar', lig ? 'Desligar' : 'Ligar', lig)) +
-    (lig ? linhaAjuste('Salário deste mês', salario(ci.mes), botao('corrigir-salario', ci.mes, 'Corrigir', true)) +
-      linhaAjuste('Próximo salário', salario(prox), botao('corrigir-salario', prox, 'Corrigir', true)) +
-      linhaAjuste('Dia de sentar e pagar as contas', 'Dia ' + diaContas + ', todo mês, na sua agenda', botaoAgenda(linkAgenda('Sentar e pagar as contas', primeira, 'RRULE:FREQ=MONTHLY;BYMONTHDAY=' + diaContas))) : ''));
+  return blocoAjuste('Como você recebe',
+    '<p class="frase">O período do Vero acompanha o dia em que o seu dinheiro cai. Vale neste aparelho.</p>' +
+    linhaAjuste('Como você recebe', textoDoRecebe() + (lig ? '. Este período: ' + ci.nome : ''), botao('recebe-mudar', '', 'Mudar')) +
+    (mensal ? linhaAjuste('Pagamento deste mês', salario(ci.mes), botao('corrigir-salario', ci.mes, 'Corrigir', true)) +
+      linhaAjuste('Próximo pagamento', salario(prox), botao('corrigir-salario', prox, 'Corrigir', true)) : '') +
+    linhaAjuste('Quem usa', MODOS[S.config.modo] || 'Ainda não disse', botao('quem-usa-mudar', '', 'Mudar')) +
+    (lig ? linhaAjuste('Dia de sentar e pagar as contas', 'Dia ' + diaContas + ', todo mês, na sua agenda', botaoAgenda(linkAgenda('Sentar e pagar as contas', primeira, 'RRULE:FREQ=MONTHLY;BYMONTHDAY=' + diaContas))) : ''));
 }
+/** A escolha de "Como você recebe" em uma palavra (o valor do select). */
+function escolhaDoRecebe() {
+  const r = recebe();
+  if (r === 'dia' || r === 'varia') return r;
+  if (!cicloLigado()) return r === 'semana' ? 'semana' : r === 'mes' ? 'mes-1' : '';
+  return { semanal: 'semana', quinzenal: 'quinzena', dia: 'mes-dia', 'ultimo-util': 'mes-ultimo', 'quinto-util': 'mes-quinto' }[tipoDoCiclo()];
+}
+function abrirRecebe() {
+  const c = S.config.ciclo || {}, atual = escolhaDoRecebe() || 'mes-dia';
+  const op = function (v, t) { return '<option value="' + v + '"' + (v === atual ? ' selected' : '') + '>' + t + '</option>'; };
+  const dias = Array.isArray(c.dias) ? c.dias : [5, 20];
+  abrirForm('Como você recebe',
+    '<label class="campo"><span class="rotulo">O dinheiro cai</span><select id="rc-tipo">' +
+      op('dia', 'Todo dia (por dia trabalhado)') + op('semana', 'Toda semana') + op('quinzena', 'Duas vezes por mês') +
+      op('mes-dia', 'Uma vez por mês, num dia certo') + op('mes-quinto', 'Uma vez por mês, no 5º dia útil') + op('mes-ultimo', 'Uma vez por mês, no último dia útil') +
+      op('mes-1', 'Uma vez por mês, mas contar do dia 1 ao último') + op('varia', 'Varia, não tem dia certo') + '</select></label>' +
+    '<label class="campo" id="rc-campo-semana"><span class="rotulo">Em que dia da semana</span><select id="rc-semana">' +
+      SEMANA_DIAS.map(function (d, i) { return '<option value="' + i + '"' + (i === (c.semana === undefined || c.semana === null || c.semana === '' ? 5 : Number(c.semana)) ? ' selected' : '') + '>' + d[0].toUpperCase() + d.slice(1) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="campo" id="rc-campo-dia"><span class="rotulo">Em que dia do mês</span><input type="number" id="rc-dia" inputmode="numeric" min="1" max="31" value="' + (Number(c.dia) || 5) + '"></label>' +
+    '<label class="campo" id="rc-campo-dia2"><span class="rotulo">E o segundo dia</span><input type="number" id="rc-dia2" inputmode="numeric" min="1" max="31" value="' + (Number(dias[1]) || 20) + '"></label>' +
+    '<p class="frase" id="rc-explica"></p>',
+    function () {
+      const t = document.getElementById('rc-tipo').value, n = function (i) { return Math.min(31, Math.max(1, Math.round(Number(document.getElementById(i).value) || 0))); };
+      const antes = { recebe: S.config.recebe, ciclo: S.config.ciclo };
+      definirRecebe(t, { semana: Number(document.getElementById('rc-semana').value) || 0, dia: n('rc-dia'), dia2: n('rc-dia2') });
+      fecharFolhas(); desenhar();
+      oferecerDesfazer('Pronto: ' + textoDoRecebe().toLowerCase(), function () {
+        if (antes.recebe === undefined) delete S.config.recebe; else S.config.recebe = antes.recebe;
+        if (antes.ciclo === undefined) delete S.config.ciclo; else S.config.ciclo = antes.ciclo;
+        zerarLimites(); guardar(); desenhar();
+      });
+    });
+  if (dias[0]) document.getElementById('rc-dia').value = atual === 'quinzena' ? dias[0] : (Number(c.dia) || 5);
+  pintarCamposRecebe();
+}
+function pintarCamposRecebe() {
+  const t = (document.getElementById('rc-tipo') || {}).value;
+  if (!t) return;
+  document.getElementById('rc-campo-semana').hidden = t !== 'semana';
+  document.getElementById('rc-campo-dia').hidden = t !== 'mes-dia' && t !== 'quinzena';
+  document.getElementById('rc-campo-dia2').hidden = t !== 'quinzena';
+  document.querySelector('#rc-campo-dia .rotulo').textContent = t === 'quinzena' ? 'O primeiro dia' : 'Em que dia do mês';
+  document.getElementById('rc-explica').textContent = {
+    dia: 'O Vero conta do dia 1 ao último do mês e mostra o que sobra a cada dia.',
+    semana: 'Cada período vai deste dia da semana até a véspera do próximo.',
+    quinzena: 'Cada período vai de um pagamento até a véspera do outro.',
+    'mes-dia': 'O mês do Vero começa no dia em que o dinheiro cai. Se cair num fim de semana, dá para corrigir o mês.',
+    'mes-quinto': 'O Vero calcula o 5º dia útil (segunda a sexta, sem feriados nacionais).',
+    'mes-ultimo': 'O Vero calcula o último dia útil do mês.',
+    'mes-1': 'O mês do Vero vai do dia 1 ao último, como o calendário.',
+    varia: 'O Vero conta do dia 1 ao último do mês. Sem dia certo, ele espera a entrada para fazer a conta.'
+  }[t] || '';
+}
+function zerarLimites() { Object.keys(S.config).forEach(function (k) { if (k === 'limite' || k.indexOf('limite_') === 0) S.config[k] = null; }); }
+/** Grava a resposta de "Como você recebe" (do primeiro uso ou de Ajustes). Muda o ciclo, então refaz o limite. */
+function definirRecebe(t, x) {
+  x = x || {};
+  const antes = S.config.ciclo || {}, base = { corrigido: antes.corrigido || {}, diaContas: antes.diaContas || 10 };
+  const ciclo = function (o) { S.config.ciclo = Object.assign({}, base, o); };
+  if (t === 'dia') { S.config.recebe = 'dia'; ciclo({ ligado: false }); }
+  else if (t === 'semana') { S.config.recebe = 'semana'; ciclo({ ligado: true, tipo: 'semanal', semana: Math.min(6, Math.max(0, Number(x.semana) || 0)) }); }
+  else if (t === 'quinzena') {
+    const a = Math.min(28, x.dia || 5), b = Math.min(31, x.dia2 || 20);
+    S.config.recebe = 'quinzena'; ciclo({ ligado: true, tipo: 'quinzenal', dias: a === b ? [a, Math.min(28, a + 15)] : [Math.min(a, b), Math.max(a, b)] });
+  }
+  else if (t === 'mes-dia') { S.config.recebe = 'mes'; ciclo({ ligado: true, tipo: 'dia', dia: Math.min(31, Math.max(1, x.dia || 5)) }); }
+  else if (t === 'mes-quinto') { S.config.recebe = 'mes'; ciclo({ ligado: true, tipo: 'quinto-util' }); }
+  else if (t === 'mes-ultimo') { S.config.recebe = 'mes'; ciclo({ ligado: true, tipo: 'ultimo-util' }); }
+  else if (t === 'mes-1') { S.config.recebe = 'mes'; ciclo({ ligado: false }); }
+  else if (t === 'varia') { S.config.recebe = 'varia'; ciclo({ ligado: false }); }
+  else return;
+  zerarLimites();
+  guardar();
+}
+function abrirQuemUsa() {
+  const atual = S.config.modo || '';
+  abrirForm('Quem usa o Vero',
+    '<div class="escolhas">' + Object.keys(MODOS).map(function (k) {
+      return '<button type="button" class="btn escolha' + (k === atual ? ' activo' : '') + '" data-acao="quem-usa" data-ref="' + k + '" aria-pressed="' + (k === atual) + '">' + MODOS[k] + '</button>';
+    }).join('') + '</div>' +
+    '<p class="frase">Muda o nome da aba de baixo: "Casa" para quem divide, "Pessoas" para quem usa só. "Eu e meu trabalho" fica guardado para separar o trabalho da casa numa versão próxima.</p>', null);
+}
+function definirModo(m) { if (MODOS[m]) { S.config.modo = m; guardar(); } }
 /** Ligar ou desligar refaz o limite do dia: o congelado foi feito com o outro mês. */
 function definirCiclo(ligar) {
   const antes = S.config.ciclo || {};
@@ -3488,17 +3661,28 @@ function definirCiclo(ligar) {
   Object.keys(S.config).forEach(function (k) { if (k === 'limite' || k.indexOf('limite_') === 0) S.config[k] = null; });
   guardar();
 }
+/* v81 (L1.6): corrigir o dia do pagamento de um mês numa folha (era a caixa de pergunta do navegador, que o
+   iPhone instalado mostra como janela solta e que nenhuma prova conseguia tocar). */
 function corrigirSalario(mes) {
-  if (typeof prompt !== 'function') return;
   const nome = MESES[Number(mes.slice(5, 7)) - 1];
-  const r = prompt('Em que dia o salário caiu (ou vai cair) em ' + nome + '? Deixe vazio para voltar ao 5º dia útil.', String(diaDe(diaDoSalario(mes))));
-  if (r === null) return;
-  const d = Number(String(r).replace(/\D/g, ''));
+  abrirForm('Pagamento de ' + nome,
+    campoData('cs-data', 'Em que dia caiu (ou vai cair)', diaDoSalario(mes)) +
+    '<p class="frase">Vale só para ' + nome + '. Nos outros meses o Vero continua calculando sozinho.</p>' +
+    (salarioCorrigido(mes) ? '<button class="btn fraco" data-acao="salario-automatico" data-ref="' + mes + '">Voltar ao cálculo automático</button>' : ''),
+    function () {
+      const v = document.getElementById('cs-data').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || mesDe(v) !== mes) return oferecerDesfazer('Escolha um dia de ' + nome + '.', null);
+      definirSalarioDoMes(mes, v);
+      fecharFolhas(); desenhar();
+    });
+  const campo = document.getElementById('cs-data');
+  campo.min = mes + '-01'; campo.max = mes + '-' + p2(diasNoMes(mes));
+}
+function definirSalarioDoMes(mes, data) {
   const c = S.config.ciclo || (S.config.ciclo = { ligado: true, corrigido: {} });
   c.corrigido = c.corrigido || {};
-  if (!d) delete c.corrigido[mes];
-  else c.corrigido[mes] = mes + '-' + p2(Math.min(Math.max(1, d), diasNoMes(mes)));
-  Object.keys(S.config).forEach(function (k) { if (k === 'limite' || k.indexOf('limite_') === 0) S.config[k] = null; });
+  if (!data) delete c.corrigido[mes]; else c.corrigido[mes] = data;
+  zerarLimites();
   guardar();
 }
 
@@ -3516,10 +3700,33 @@ function ajustesCategorias() {
 }
 
 function ajustesDados() {
-  const ult = S.config.copia;
+  const ult = S.config.copia, semConta = !(window.veroLigado && window.veroLigado());
   return blocoAjuste('Seus dados',
-    linhaAjuste('Baixar uma cópia', (ult ? 'Última em ' + comAno(ult) + '. ' : 'Nenhuma ainda. ') + 'Um arquivo para restaurar e uma planilha.', botao('copia', '', 'Baixar')) +
-    linhaAjuste('Restaurar uma cópia', 'Só acrescenta o que falta. Nada é apagado nem trocado.', botao('restaurar', '', 'Restaurar')));
+    linhaAjuste('Baixar uma cópia', (ult ? 'Última em ' + comAno(ult) + '. ' : 'Nenhuma ainda. ') + 'Um arquivo para restaurar e as planilhas dos lançamentos e das contas fixas.', botao('copia', '', 'Baixar')) +
+    linhaAjuste('Restaurar uma cópia', 'Só acrescenta o que falta. Nada é apagado nem trocado.', botao('restaurar', '', 'Restaurar')) +
+    // v81 (L1.9): quem usa sem conta pode apagar o que está neste aparelho (com a cópia oferecida antes)
+    (semConta ? linhaAjuste('Apagar os dados deste aparelho', 'Tira daqui tudo o que você lançou. Não volta: baixe uma cópia antes.', botao('apagar-aparelho', '', 'Apagar', true)) : ''));
+}
+function abrirApagarAparelho() {
+  const n = S.lancamentos.length + S.contas.length + S.emprestimos.length + S.agenda.length;
+  abrirForm('Apagar os dados deste aparelho',
+    '<p class="frase">Isto apaga deste aparelho ' + (n === 1 ? '1 registro' : n + ' registros') + ' (lançamentos, contas, empréstimos e compromissos), as metas e os ajustes. <b>Não dá para desfazer.</b></p>' +
+    '<p class="frase">Antes, baixe uma cópia: com ela você restaura tudo depois, aqui ou noutro aparelho.</p>' +
+    '<button class="btn contorno" data-acao="copia" style="width:100%;margin-top:6px">Baixar uma cópia</button>' +
+    '<button class="btn fraco apagar" data-acao="apagar-aparelho-ja" style="width:100%;margin-top:14px">Apagar tudo deste aparelho</button>', null);
+}
+/** Só para quem usa sem conta: com conta, os dados vivem no banco e "Sair" é o caminho. A aparência fica. */
+function apagarAparelho() {
+  if (window.veroLigado && window.veroLigado()) return;
+  const tema = S.config.tema;
+  S = estrutura({ config: { tema: tema } });
+  try {
+    localStorage.setItem(CHAVE, JSON.stringify(S));
+    ['vero.semConta', 'vero.chat', 'vero.vista', 'vero.avisosVistos'].forEach(function (k) { localStorage.removeItem(k); });
+  } catch (e) { /* segue em memória */ }
+  fecharFolhas();
+  location.hash = '#/inicio';
+  if (typeof location.reload === 'function') location.reload(); else desenhar();
 }
 
 let pedidoInstalar = null;
@@ -3542,13 +3749,19 @@ function ajustesAparelho() {
   return blocoAjuste('Este aparelho',
     '<div class="ajuste ajuste-aparencia"><div class="ajuste-texto">Aparência<small>' + (tema === 'auto' ? 'Automático: creme das 6h às 18h, azul-noite no resto do dia.' : tema === 'claro' ? 'Sempre o creme do dia.' : 'Sempre o azul da noite.') + '</small></div>' + aparencia + '</div>' +
     linhaAjuste('Esconder os valores', 'Para abrir o app na rua. Tocar no anel do Vero faz o mesmo.', botao('ocultar', '', S.config.oculto ? 'Mostrar' : 'Esconder')) +
+    // v81 (revisão de 05/12): a madrugada é escolha da pessoa e pode ser mudada aqui, não só na pergunta única.
+    linhaAjuste('Lançar como ontem até as 5h', S.config.madrugada === 'sim' ? 'Ligado: das 0h às 5h o lançamento vai com a data de ontem.' : 'Desligado: a data é sempre a de hoje.',
+      botao('madrugada-mudar', '', S.config.madrugada === 'sim' ? 'Desligar' : 'Ligar', S.config.madrugada !== 'sim')) +
+    // v81 (L1.4): o microfone não liga sozinho. Quem quiser, liga aqui (desligado de fábrica).
+    (reconhecedor() ? linhaAjuste('Abrir a folha ouvindo', S.config.ouvirAoAbrir ? 'Ligado: ao tocar no +, o microfone já começa a ouvir.' : 'Desligado: o microfone só ouve quando você toca nele.',
+      botao('ouvir-ao-abrir', '', S.config.ouvirAoAbrir ? 'Desligar' : 'Ligar', !S.config.ouvirAoAbrir)) : '') +
     instalar +
     linhaAjuste('Versão ' + VERSAO, 'A versão nova costuma chegar sozinha.', botao('atualizar', '', 'Atualizar')));
 }
 
 function telaAjustes(n) {
   const c = window.veroConta ? window.veroConta() : { disponivel: false };
-  return ajustesConta(c) + ajustesCasa(c) + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesColchao(n) + ajustesCategorias() + ajustesDados() +
+  return ajustesConta(c) + ajustesCasa(c) + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
     (c.ligado && c.conversa ? blocoAjuste('Conversa com a IA', linhaAjuste('Mensagens guardadas neste aparelho', String(c.conversa), botao('apagar-conversa', '', 'Apagar'))) : '') +
     ajustesAparelho() +
     '<section class="bloco"><div class="sobre-vero">Vero</div><p class="frase">Feito pela SAS. O app calcula e os números são seus.</p></section>';
@@ -3683,11 +3896,55 @@ function lerFrase(texto, listaCarteiras) {
   return { centavos: centavos, nota: nota ? nota[0].toUpperCase() + nota.slice(1) : '', data: data, temData: temData, tipo: tipo, vaga: vaga };
 }
 
-/** v66 (25/11, medido: 63% do que ele lança entre 0h e 4h é do dia que passou): de
-    madrugada o lançamento novo já abre em "Ontem". Fora desse horário, hoje. */
+/** v66 abria de madrugada em "Ontem" para todo mundo (era o hábito do dono: 63% do que ELE lança entre
+    0h e 4h é do dia que passou). v81 (L1.4): a data padrão é HOJE. Só quem disse "Sim" à pergunta da
+    madrugada (S.config.madrugada === 'sim') lança como ontem até as 5h. */
 function dataPadraoNova(hora) {
   const h = typeof hora === 'number' ? hora : new Date().getHours();
-  return h >= 0 && h < 5 ? dataMais(-1) : hoje();
+  return viraDeMadrugada() && h >= 0 && h < 5 ? dataMais(-1) : hoje();
+}
+/** v81 (revisão 2 de 05/12): UMA regra para a madrugada, em todo lugar (data padrão, cartão "Seu dia" e fala
+    do Vero). De 0h a 4h59, "ontem" só para quem disse "Sim"; quem disse "Não" ou nunca respondeu vive o dia
+    do calendário. Antes a fala tratava a madrugada como ontem para todo mundo e o cartão, para quem não
+    respondeu: o herói contava o lanche da 01h20 como hoje e, logo abaixo, a fala e o cartão falavam de ontem. */
+function viraDeMadrugada() { return S.config.madrugada === 'sim'; }
+/* v81 (L1.4): o padrão da madrugada, nos dados da pessoa. Nas últimas 4 semanas, do que ela lançou entre 0h
+   e 5h (pelo carimbo `em`), a maior parte foi datada como o dia anterior? Com pelo menos 5 lançamentos assim.
+   [INCERTO no plano: "a maior parte" e 4 semanas são hipótese; a prova usa as 3 vidas.] */
+const MADRUGADA_SEMANAS = 4, MADRUGADA_MIN = 5;
+function padraoMadrugada() {
+  const desde = Date.now() - MADRUGADA_SEMANAS * 7 * 86400000;
+  let total = 0, ontem = 0;
+  S.lancamentos.forEach(function (l) {
+    if (!(l.em > 1e12) || l.em < desde) return;
+    const d = new Date(l.em);
+    if (d.getHours() >= 5) return;
+    total++;
+    if (l.data === iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1))) ontem++;
+  });
+  return { total: total, ontem: ontem, tem: total >= MADRUGADA_MIN && ontem * 2 > total };
+}
+/** A pergunta aparece UMA vez: de madrugada, na folha de lançar, para quem tem o padrão e ainda não respondeu. */
+function pintarPerguntaMadrugada() {
+  const caixa = document.getElementById('lancar-madrugada');
+  if (!caixa) return;
+  const h = new Date().getHours();
+  const mostra = !emEdicao && !S.config.madrugada && h < 5 && padraoMadrugada().tem;
+  caixa.hidden = !mostra;
+  caixa.innerHTML = mostra ? '<p>Seu dia costuma virar de madrugada. Lançar como ontem até as 5h?</p>' +
+    '<div class="pergunta-botoes"><button type="button" class="btn primario" data-acao="madrugada" data-ref="sim">Sim</button>' +
+    '<button type="button" class="btn contorno" data-acao="madrugada" data-ref="nao">Não</button></div>' : '';
+}
+function responderMadrugada(r) {
+  if (r !== 'sim' && r !== 'nao') return;
+  const antes = S.config.madrugada;
+  S.config.madrugada = r; guardar();
+  if (!dataDaFolha && !emEdicao) { document.getElementById('lancar-data').value = dataPadraoNova(); pintarFichas(); }
+  pintarPerguntaMadrugada();
+  oferecerDesfazer(r === 'sim' ? 'De madrugada, o lançamento vai como ontem' : 'Certo: a data fica sempre hoje', function () {
+    if (antes === undefined) delete S.config.madrugada; else S.config.madrugada = antes;
+    guardar(); pintarPerguntaMadrugada();
+  });
 }
 let tipoPelaFrase = false, donoAntesDaFrase = '';
 
@@ -3696,7 +3953,7 @@ function preencherDaFrase(texto) {
   if (f.centavos) { digitos = String(f.centavos); valorDaFrase = true; }
   else if (valorDaFrase) { digitos = ''; valorDaFrase = false; }
   document.getElementById('lancar-nota').value = f.nota;
-  // v66: sem data dita na frase, fica a data padrão (de madrugada, ontem), não "hoje".
+  // v66: sem data dita na frase, fica a data padrão (v81: hoje; de madrugada, ontem só com o "Sim"), não "hoje" fixo.
   document.getElementById('lancar-data').value = f.temData ? f.data : (dataDaFolha || dataPadraoNova());
   // v66: "recebi/entrou/ganhei" liga o Entrou; se o verbo sair da frase, volta a Saiu.
   if (f.tipo === 'entrada') { if (tipoFolha !== 'entrada') { tipoFolha = 'entrada'; tipoPelaFrase = true; } }
@@ -3782,13 +4039,15 @@ function ouvir() {
 
 /** O resumo da noite (04/11): das 18h às 5h, a fala do Vero conta o dia numa frase.
     Calculado aqui, sem IA. Ganho primeiro e nunca castigo: quem leva bronca do app
-    pára de olhar para ele (o "efeito avestruz" das finanças). Antes das 5h é o dia
-    de ontem, porque o turno dele vai da meia-noite às 3h. */
+    pára de olhar para ele (o "efeito avestruz" das finanças). v81 (revisão 2 de 05/12): antes das 5h
+    conta o dia de ontem só para quem disse que o dia vira de madrugada (viraDeMadrugada); para o resto,
+    é o dia de hoje, o mesmo do herói. */
 function resumoDaNoite() {
   const agora = new Date(), h = agora.getHours();
   if (h >= 5 && h < 18) return null;
-  const base = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (h < 5 ? 1 : 0));
-  const dia = iso(base), quando = h < 5 ? 'Ontem' : 'Hoje';
+  const deOntem = h < 5 && viraDeMadrugada();
+  const base = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (deOntem ? 1 : 0));
+  const dia = iso(base), quando = deOntem ? 'Ontem' : 'Hoje';
   const doDia = lancamentosVistos().filter(function (l) { return l.data === dia; });
   if (!doDia.length) return quando + ' ainda não tem lançamento. Se entrou ou saiu alguma coisa, é só me contar aqui.';
   const r = resumoEntre(dia, dia), ficou = r.entradas - r.saidas;
@@ -3831,10 +4090,19 @@ function resumoDaNoite() {
     frase = quando + ' entrou ' + curto(r.entradas) + ' e saiu ' + curto(r.saidas) + ', ' + curto(-ficou) + ' a mais do que entrou.';
   }
   // 17/11 Modo Recuperação: com o mês abaixo de zero, nada de "acima da média"; a fala orienta.
-  const mesR = resumoEntre(dia.slice(0, 7) + '-01', dia), saldoM = mesR.entradas - mesR.saidas;
-  const est = estadoDoDia(ficou, saldoM, diasNoMes(dia.slice(0, 7)) - diaDe(dia) + 1);
-  if (est && est.estado === 'recuperacao') return 'Bom dia de caixa (+' + curto(ficou) + '), mas o mês ainda está ' + curto(est.deficit) + ' abaixo de zero: segure os extras até zerar.';
-  if (est && est.estado === 'contencao') return frase + ' Para empatar o mês: ' + curto(est.metaDia) + ' por dia até o fim do mês.';
+  // v81 (revisão de 05/12): o MESMO período e a mesma regra do herói (cicloDe + rendaJaEntrou + dias até o fim
+  // do período). Antes era o mês do calendário: com ciclo semanal, o herói dizia "Esperando a entrada" e a fala,
+  // logo abaixo, "Para empatar o mês". Num dia de hoje, perR é exatamente o entrou/saiu de calc().
+  // Revisão 2 de 05/12: o período é SEMPRE o de hoje (o do herói), e os dias contam a partir de hoje. Quando a fala
+  // conta ontem (madrugada com o "Sim") e o período virou à meia-noite, o período de ontem já acabou: nada de
+  // "empatar" um período fechado com uma data que passou ("R$ 150 por dia até 6 dez" ao lado do herói zerado).
+  // A fala conta o dia e diz que começou um período novo.
+  const per = cicloDe(hoje());
+  if (dia < per.de) return frase + ' Hoje começa ' + (oPeriodo() === 'o mês' ? 'um mês novo' : 'um período novo') + '.';
+  const perR = resumoEntre(per.de, per.ate);
+  const est = estadoDoDia(ficou, perR.entradas - perR.saidas, diasAteFimDoPeriodo(), rendaJaEntrou(perR));
+  if (est && est.estado === 'recuperacao') return 'Bom dia de caixa (+' + curto(ficou) + '), mas ' + oPeriodo() + ' ainda está ' + curto(est.deficit) + ' abaixo de zero: segure os extras até zerar.';
+  if (est && est.estado === 'contencao') return frase + ' Para empatar ' + oPeriodo() + ': ' + curto(est.metaDia) + ' por dia ' + ateOFimDoPeriodo() + '.';
   return frase + (extra ? ' ' + extra : '');
 }
 
@@ -3843,9 +4111,12 @@ function resumoDaNoite() {
     microfone (ele opera por ditado) e três perguntas prontas para um toque. */
 function conversaCartao() {
   // Sempre desenhado: o sync.js pode chegar depois do primeiro desenho, e o cartão sumia.
-  const prontas = ['Quanto gastei de gasolina este mês?', 'Quando troquei o pneu?', 'Quanto entrou esta semana?'];
+  const prontas = perguntasProntas();
+  // v81 (L1.9): sem conta, a IA não responde. O cartão diz isso ANTES de a pessoa digitar.
+  const pode = !!(window.veroPodePerguntar && window.veroPodePerguntar());
   // O revisor: "tem campo, microfone e chips: é cara de buscador". Conversa tem fala.
-  let fala = 'Oi! Pergunte o que quiser sobre o que você lançou. Eu procuro nas datas e respondo.';
+  let fala = pode ? 'Oi! Pergunte o que quiser sobre o que você lançou. Eu procuro nas datas e respondo.'
+    : 'Com uma conta eu respondo sobre os seus lançamentos. Sem conta, tudo o mais funciona neste aparelho.';
   try {
     const hist = JSON.parse(localStorage.getItem('vero.chat') || '[]');
     const ultima = hist.filter(function (m) { return m.role === 'assistant'; }).pop();
@@ -3854,11 +4125,11 @@ function conversaCartao() {
   const noite = resumoDaNoite();
   return '<section class="bloco conversa-vero">' +
     '<div class="conversa-cabeca"><span class="ico">' + icone('conversa') + '</span>' +
-      '<div><h2 class="titulo-cartao">Fale com o Vero</h2><small>Pergunte qualquer coisa sobre o que você lançou.</small></div></div>' +
+      '<div><h2 class="titulo-cartao">Fale com o Vero</h2><small>' + (pode ? 'Pergunte qualquer coisa sobre o que você lançou.' : 'Com uma conta eu respondo sobre os seus lançamentos.') + '</small></div></div>' +
     '<p class="fala-vero' + (noite ? ' noite' : '') + '" data-acao="perguntar">' +
       (noite ? '<small class="fala-quando">Resumo da noite</small>' + esc(noite) : esc(fala)) + '</p>' +
     '<div class="conversa-campo">' +
-      '<input type="text" id="ia-inicio" maxlength="500" autocomplete="off" placeholder="Pergunte ao Vero" aria-label="Sua pergunta ao Vero">' +
+      '<input type="text" id="ia-inicio" maxlength="500" autocomplete="off" placeholder="Pergunte ao Vero" aria-label="Sua pergunta ao Vero" value="' + esc(perguntaPendente) + '">' +
       (reconhecedor() ? '<button class="btn microfone" data-acao="ia-ouvir" aria-label="Falar a pergunta"><svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : '') +
       '<button class="btn acento" data-acao="ia-enviar">Perguntar</button>' +
     '</div>' +
@@ -3868,12 +4139,33 @@ function conversaCartao() {
   '</section>';
 }
 
+/* v81 (L1.9): a pergunta digitada sem conta não some. Antes o campo era limpo e a folha de entrar abria por
+   cima: quem voltava tinha de escrever tudo de novo. Agora só se limpa quando a pergunta foi mesmo enviada;
+   sem conta, ela fica guardada aqui (e no campo, mesmo depois de a tela redesenhar). */
+let perguntaPendente = '';
 function enviarPerguntaInicio(t) {
   const c = document.getElementById('ia-inicio');
   t = (t || (c && c.value) || '').trim();
   if (!t) { if (c) c.focus(); return; }
-  if (c) c.value = '';
+  const pode = !!(window.veroPodePerguntar && window.veroPodePerguntar());
+  if (pode) { perguntaPendente = ''; if (c) c.value = ''; }
+  else { perguntaPendente = t; if (c) c.value = t; }
   if (window.veroPerguntarJa) window.veroPerguntarJa(t);
+}
+/** v81 (L1.4): as perguntas prontas saem das categorias que a PESSOA mais usa, não da vida do dono. */
+function perguntasProntas() {
+  const desde = iso(new Date(Date.now() - 60 * 86400000)), soma = {};
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo !== 'saida' || l.conta || l.emprestimo || l.data < desde) return;
+    const c = categoriaDe(l);
+    if (c && c !== 'Outros') soma[c] = (soma[c] || 0) + 1;
+  });
+  // no meio da frase, "Mercado" vira "mercado"; sigla ("IPVA") e nome com maiúscula dentro ficam como estão
+  const meio = function (c) { return /^[A-ZÀ-Ý][a-zà-ÿ]/.test(c) && !/[A-ZÀ-Ý]/.test(c.slice(1)) ? c[0].toLowerCase() + c.slice(1) : c; };
+  const top = Object.keys(soma).sort(function (a, b) { return soma[b] - soma[a]; }).map(meio);
+  return [top[0] ? 'Quanto gastei com ' + top[0] + ' este mês?' : 'Quanto gastei este mês?',
+    'Quanto entrou esta semana?',
+    top[1] ? 'Quando foi o último gasto com ' + top[1] + '?' : 'Qual foi o maior gasto do mês?'];
 }
 
 function ouvirPergunta() {
@@ -3900,6 +4192,7 @@ function opcoesCategoria() {
 /** Uma folha só para lançar e para corrigir. A categoria nunca é obrigatória:
     registar um gasto não pode passar de uma tela e poucos segundos. */
 function abrirFolha(l) {
+  esconderDesfazer();   // v81: a faixa da ação anterior não pode cobrir o "Lançar" (ver abrirForm)
   emEdicao = l ? l.id : null;
   digitos = l ? String(l.centavos) : '';
   const ligado = l && (l.emprestimo || l.conta || emprestimoDeOrigem(l));
@@ -3943,15 +4236,28 @@ function abrirFolha(l) {
   valorDaFrase = false;
   document.getElementById('campo-frase').hidden = !!l;
   document.getElementById('lancar-frase').value = '';
-  document.getElementById('frase-dica').textContent = '';
+  // v81 (L1.5): a dica do primeiro lançamento, até a pessoa lançar a primeira saída
+  document.getElementById('frase-dica').textContent = !l && !S.config.dicaVista && !S.lancamentos.some(function (x) { return x.tipo === 'saida'; })
+    ? 'Dica: digite o valor no teclado e toque em Lançar. Para corrigir depois, toque na linha.' : '';
+  if (!l) avisoMicrofone();
   document.getElementById('lancar-microfone').hidden = !reconhecedor();
   pintarAtalhos(!l);
   pintarValor();
+  pintarPerguntaMadrugada();
   document.getElementById('folha-lancar').hidden = false;
-  /* v66 (25/11): lançamento novo abre JÁ ouvindo: um toque no "+" e fala. Corre dentro do
-     toque dele (o navegador só libera o microfone assim). Sem voz no aparelho, ou bloqueada
-     (iPhone), fica calado e a folha funciona como antes. */
-  if (!l) { try { ouvir(); } catch (e) { /* segue sem voz */ } }
+  /* v66 abria JÁ ouvindo (o hábito do dono, que lança por ditado). v81 (L1.4): a folha abre SEM ouvir;
+     quem quiser liga "Abrir a folha ouvindo" em Ajustes (desligado de fábrica). Corre dentro do toque
+     (o navegador só libera o microfone assim). Sem voz no aparelho, fica calado. */
+  if (!l && S.config.ouvirAoAbrir) { try { ouvir(); } catch (e) { /* segue sem voz */ } }
+}
+/** v81 (revisão de 05/12): o aviso de que o microfone não abre mais sozinho (só para quem veio da v80). */
+function avisoMicrofone() {
+  const n = S.config.avisoMicrofone;
+  if (typeof n !== 'number' || n >= AVISO_MICROFONE_VEZES || S.config.ouvirAoAbrir || !reconhecedor()) return false;
+  S.config.avisoMicrofone = n + 1; guardar();
+  document.getElementById('frase-dica').innerHTML = 'O microfone agora só ouve quando você toca nele. ' +
+    '<button type="button" class="link-aviso" data-acao="ouvir-ao-abrir-ja">Abrir sempre ouvindo</button>';
+  return true;
 }
 // v74: o "Faltou algo" do cartão Seu dia fixa o dia da folha, também para a voz.
 let dataDaFolha = null;
@@ -3964,8 +4270,10 @@ function pintarValor() {
   document.getElementById('lancar-valor').innerHTML = numeroGrande(c, true);
   document.getElementById('lancar-valor').classList.toggle('zero', !c);
   document.getElementById('lancar-rotulo').textContent = saiu ? 'Quanto saiu' : 'Quanto entrou';
-  document.getElementById('lancar-nota').placeholder = saiu ? 'Feira, gasolina, lanche…' : 'Diária, salário, venda…';
-  document.getElementById('lancar-frase').placeholder = saiu ? 'Ou escreva: gasolina 50 ontem' : 'Ou escreva: diária 90 hoje';
+  document.getElementById('lancar-nota').placeholder = saiu ? 'Mercado, farmácia, lanche…' : 'Salário, venda, Pix…';
+  document.getElementById('lancar-frase').placeholder = saiu ? 'Ou escreva: mercado 50 ontem' : 'Ou escreva: recebi 90 hoje';
+  // v81 (decisão do dono, 04/12): a saída se marca pela FORMA e pelo SINAL, nunca por uma cor de culpa
+  document.getElementById('lancar-valor').classList.toggle('com-sinal-saida', saiu && c > 0);
   document.querySelectorAll('#lancar-tipo [data-tipo]').forEach(function (b) {
     const ativo = b.dataset.tipo === tipoFolha;
     b.classList.toggle('activo', ativo);
@@ -4188,6 +4496,7 @@ function lancar(tipo) {
     vaga: lerDono('lancar-dono')
   };
   S.lancamentos.push(l);
+  if (tipo === 'saida') S.config.dicaVista = true;   // v81: a dica do primeiro lançamento já cumpriu o papel
   guardar();
   fecharFolhas();
   // O lançamento novo é de hoje: a tela volta ao período corrente, sem filtro, para ele aparecer.
@@ -4205,6 +4514,10 @@ function lancar(tipo) {
 // ── folha de formulário ──────────────────────────────────────────────────────
 
 function abrirForm(titulo, html, aoGuardar, rotulo) {
+  /* v81: a faixa Desfazer da ação anterior ficava POR CIMA do botão da folha nova (medido em 375x629: o "Criar meta"
+     da segunda meta caía sob o "Desfazer" da primeira; tocar em salvar desfazia a meta anterior). Uma folha nova é
+     uma ação nova: a faixa sai. O aviso do que falta, dado com a folha aberta, continua aparecendo por cima. */
+  esconderDesfazer();
   document.getElementById('form-titulo').textContent = titulo;
   document.getElementById('form-corpo').innerHTML = html + (aoGuardar
     ? '<div style="display:flex;gap:10px;margin:22px 0 40px">' +
@@ -4716,17 +5029,45 @@ function baixar(nome, texto, tipo) {
   setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
 }
 
+/* v81 (L1.9): a planilha segura e honesta. Toda célula que começa com =, +, -, @ ou tab ganha um apóstrofo
+   na frente: senão o Excel e o Google Planilhas executam a nota como fórmula (=HYPERLINK(...) vira link
+   que manda dados para fora). Entram as colunas "básico ou gosto" e "ocasião". */
+function celulaCsv(v) {
+  let t = String(v === undefined || v === null ? '' : v).replace(/[;\r\n]/g, ' ');
+  // o tab no começo também abre fórmula (lista da OWASP: =, +, -, @, tab e retorno); o retorno já virou espaço acima
+  if (/^[=+\-@\t]/.test(t)) t = "'" + t;
+  return t;
+}
+function csvDosLancamentos() {
+  const linhas = ['data;tipo;valor;categoria;no que foi;básico ou gosto;ocasião;de quem'];
+  for (const l of S.lancamentos.slice().sort(function (a, b) { return a.data < b.data ? -1 : 1; })) {
+    linhas.push([l.data, l.tipo, (l.centavos / 100).toFixed(2).replace('.', ','),
+      categoriaDe(l) || '', l.nota || '',
+      l.tipo === 'saida' ? (naturezaDe(l) === 'emocao' ? 'gosto' : 'básico') : '',
+      l.ocasiao || '',
+      haContas() ? nomeDaVaga(l.vaga || minhaVaga()) : ''].map(celulaCsv).join(';'));
+  }
+  return linhas.join('\r\n');
+}
+/* v81 (revisão 2 de 05/12): as contas fixas também em planilha. O README do site promete "todos os registros e
+   as contas fixas em CSV" e só os lançamentos saíam; agora a promessa vale. Uma linha por conta, com os meses
+   pagos; a mesma proteção contra fórmula (celulaCsv). Só os dados deste aparelho, como a outra planilha. */
+function csvDasContas() {
+  const linhas = ['conta;vence no dia;valor;dividida com;valor inteiro;ativa;meses pagos;de quem'];
+  for (const c of S.contas.slice().sort(function (a, b) { return (a.dia || 0) - (b.dia || 0); })) {
+    const pagos = Object.keys(c.pagos || {}).sort().map(function (m) { const x = c.pagos[m] || {}; return m + (x.centavos ? ' ' + (x.centavos / 100).toFixed(2).replace('.', ',') : ''); }).join(' | ');
+    linhas.push([c.nome || '', c.dia || '', ((c.centavos || 0) / 100).toFixed(2).replace('.', ','),
+      c.com || '', c.total ? (c.total / 100).toFixed(2).replace('.', ',') : '',
+      c.ativa === false ? 'não' : 'sim', pagos,
+      haContas() ? nomeDaVaga(c.vaga || minhaVaga()) : ''].map(celulaCsv).join(';'));
+  }
+  return linhas.join('\r\n');
+}
 function guardarCopia() {
   const h = hoje();
   baixar('vero-' + h + '.json', JSON.stringify(S, null, 1), 'application/json');
-  const linhas = ['data;tipo;valor;categoria;no que foi;de quem'];
-  for (const l of S.lancamentos.slice().sort(function (a, b) { return a.data < b.data ? -1 : 1; })) {
-    linhas.push([l.data, l.tipo, (l.centavos / 100).toFixed(2).replace('.', ','),
-      String(categoriaDe(l) || '').replace(/[;\n]/g, ' '),
-      String(l.nota || '').replace(/[;\n]/g, ' '),
-      haContas() ? String(nomeDaVaga(l.vaga || minhaVaga())).replace(/[;\n]/g, ' ') : ''].join(';'));
-  }
-  baixar('vero-' + h + '.csv', '﻿' + linhas.join('\r\n'), 'text/csv');
+  baixar('vero-' + h + '.csv', '﻿' + csvDosLancamentos(), 'text/csv');
+  if (S.contas.length) baixar('vero-contas-fixas-' + h + '.csv', '﻿' + csvDasContas(), 'text/csv');
   S.config.copia = h;
   guardar(); desenhar();
 }
@@ -4745,7 +5086,8 @@ function juntarCopia(d) {
   // v77: confere o tipo de cada campo (uma nota que era número travava o botão de lançar) e conta o que ficou de fora.
   const textos = function (x, campos) { return campos.every(function (c) { return texto(x[c]); }); };
   const regras = {
-    lancamentos: [['data', 'tipo', 'centavos', 'nota'], function (l) { return ehData(l.data) && inteiro(l.centavos) && ['entrada', 'saida'].includes(l.tipo) && textos(l, ['nota', 'categoria', 'natureza', 'ocasiao', 'origem', 'conta', 'emprestimo']); }],
+    // v81 (L1.9): lançamento com data depois de hoje fica de fora, a mesma regra da folha de lançar
+    lancamentos: [['data', 'tipo', 'centavos', 'nota'], function (l) { return ehData(l.data) && l.data <= hoje() && inteiro(l.centavos) && ['entrada', 'saida'].includes(l.tipo) && textos(l, ['nota', 'categoria', 'natureza', 'ocasiao', 'origem', 'conta', 'emprestimo']); }],
     contas: [['nome', 'centavos', 'dia'], function (c) {
       return typeof c.nome === 'string' && !!c.nome && inteiro(c.centavos) && c.dia >= 1 && c.dia <= 31 && textos(c, ['com', 'desde']) && (!c.total || inteiro(c.total)) &&
         (!c.pagos || (objeto(c.pagos) && Object.keys(c.pagos).every(function (m) { const p = c.pagos[m]; return objeto(p) && ehData(p.data) && Number.isInteger(p.centavos); }))) &&
@@ -4972,8 +5314,58 @@ document.addEventListener('click', function (ev) {
     case 'despagar':        return despagar(ref);
     case 'outro-pagou':     return marcarOutroPagou(ref);
     case 'aviso-ok':        return marcarAvisoVisto(ref);
-    case 'metas-ajustar':   return ajustarMetas();
-    case 'metas-guardei':   return guardeiColchao();
+    // v81 (L1.3): metas da pessoa, em Contas
+    case 'meta-nova':       return abrirMeta(null);
+    case 'meta-editar':     return abrirMeta(ref);
+    case 'meta-guardei':    return guardeiNaMeta(ref);
+    case 'meta-apagar':     return mudarMetas('Meta apagada', function (lista) { const i = lista.findIndex(function (x) { return x.id === ref; }); if (i >= 0) lista.splice(i, 1); });
+    // v81: "Você recebe por dia trabalhado?" (o padrão nos dados pergunta; a pessoa decide). Só este aparelho.
+    case 'recebe-diaria': {
+      if (ref !== 'sim' && ref !== 'nao') return;
+      const antes = { recebe: S.config.recebe, perguntou: S.config.perguntouDiaria };
+      if (ref === 'sim') S.config.recebe = 'dia'; else S.config.perguntouDiaria = 'nao';
+      guardar(); desenhar();
+      return oferecerDesfazer(ref === 'sim' ? 'Certo: você recebe por dia trabalhado' : 'Certo, não pergunto de novo', function () {
+        if (antes.recebe === undefined) delete S.config.recebe; else S.config.recebe = antes.recebe;
+        if (antes.perguntou === undefined) delete S.config.perguntouDiaria; else S.config.perguntouDiaria = antes.perguntou;
+        guardar(); desenhar();
+      });
+    }
+    case 'significa':       return abrirSignifica();
+    case 'madrugada':       return responderMadrugada(ref);
+    case 'ouvir-ao-abrir':
+      S.config.ouvirAoAbrir = !S.config.ouvirAoAbrir; guardar();
+      return desenhar();
+    case 'ouvir-ao-abrir-ja':
+      // o aviso da folha: liga "Abrir a folha ouvindo" e já ouve (o toque libera o microfone)
+      S.config.ouvirAoAbrir = true; S.config.avisoMicrofone = AVISO_MICROFONE_VEZES; guardar();
+      document.getElementById('frase-dica').textContent = '';
+      try { ouvir(); } catch (e) { /* segue sem voz */ }
+      return;
+    case 'madrugada-mudar': {
+      const antes = S.config.madrugada;
+      S.config.madrugada = antes === 'sim' ? 'nao' : 'sim'; guardar(); desenhar();
+      return oferecerDesfazer(S.config.madrugada === 'sim' ? 'De madrugada, o lançamento vai como ontem' : 'Certo: a data fica sempre hoje', function () {
+        if (antes === undefined) delete S.config.madrugada; else S.config.madrugada = antes;
+        guardar(); desenhar();
+      });
+    }
+    case 'recebe-mudar':    return abrirRecebe();
+    case 'quem-usa-mudar':  return abrirQuemUsa();
+    case 'quem-usa': {
+      const antes = S.config.modo;
+      definirModo(ref); fecharFolhas(); desenhar();
+      return oferecerDesfazer('Pronto: ' + (MODOS[ref] || '').toLowerCase(), function () {
+        if (antes === undefined) delete S.config.modo; else S.config.modo = antes;
+        guardar(); desenhar();
+      });
+    }
+    case 'salario-automatico':
+      definirSalarioDoMes(ref, '');
+      fecharFolhas();
+      return desenhar();
+    case 'apagar-aparelho': return abrirApagarAparelho();
+    case 'apagar-aparelho-ja': return apagarAparelho();
     case 'dispensar-conta': return dispensarConta(ref);
     case 'devolvi':         return devolucao(ref);
     case 'perdoar':         return perdoar(ref);
@@ -5008,9 +5400,8 @@ document.addEventListener('click', function (ev) {
       definirCiclo(ref === 'ligar');
       oferecerDesfazer(ref === 'ligar' ? 'O mês agora começa quando o salário cai' : 'O mês voltou a começar no dia 1', null);
       return desenhar();
-    case 'corrigir-salario':
-      corrigirSalario(ref);
-      return desenhar();
+    // v81 (L1.6): a folha própria no lugar da caixa de pergunta do navegador
+    case 'corrigir-salario': return corrigirSalario(ref);
     case 'nova-categoria':  return novaCategoria();
     case 'editar-categoria': return editarCategoria(ref);
     case 'apagar-categoria': return comDesfazer('Categoria apagada', function () { removerCategoria(ref); });
@@ -5130,6 +5521,13 @@ document.addEventListener('change', function (ev) {
     return desenhar();
   }
   if (ev.target.id === 'lancar-data') return pintarFichas();
+  // v81: as folhas de meta e de "Como você recebe" mostram só os campos do tipo escolhido
+  if (ev.target.id === 'mt-tipo') {
+    document.getElementById('mt-so-gastar').hidden = ev.target.value !== 'gastar';
+    document.getElementById('mt-so-juntar').hidden = ev.target.value !== 'juntar';
+    return;
+  }
+  if (ev.target.id === 'rc-tipo') return pintarCamposRecebe();
   if (ev.target.id !== 'lancar-categoria') return;
   categoriaEscolhida = true;
   document.getElementById('campo-nova').hidden = ev.target.value !== '__nova';
@@ -5157,7 +5555,14 @@ window.addEventListener('appinstalled', function () {
 // O dia pode mudar com o app aberto (ele opera das 00h as 03h): ao voltar ao
 // app, recalcular, senao o limite de ontem fica na tela.
 // (as provas correm num sandbox sem relógio: daí o typeof)
-if (typeof setInterval === 'function') setInterval(function () { const r = document.documentElement; if ((S.config.tema || 'auto') === 'auto' && r && r.dataset && r.dataset.tema !== temaAgora()) desenhar(); }, 60000);
+/* v81 (L1.9): a cada 60 s, junto do tema, confere se o DIA virou com o app aberto (ele opera das 00h às 03h).
+   Antes só o voltar à aba redesenhava, e o "Hoje" de ontem ficava na tela a madrugada inteira. Com uma folha
+   aberta não redesenha (não pode apagar o que está sendo digitado): fica para o próximo minuto. */
+if (typeof setInterval === 'function') setInterval(function () {
+  const folhaAberta = [].some.call(document.querySelectorAll('.folha'), function (f) { return !f.hidden; });
+  if (hoje() !== diaPintado && !folhaAberta) { diaPintado = hoje(); return desenhar(); }
+  const r = document.documentElement; if ((S.config.tema || 'auto') === 'auto' && r && r.dataset && r.dataset.tema !== temaAgora()) desenhar();
+}, 60000);
 let diaPintado = hoje();
 document.addEventListener('visibilitychange', function () {
   if (!document.hidden && hoje() !== diaPintado) { diaPintado = hoje(); desenhar(); }

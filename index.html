@@ -69,6 +69,8 @@
   <div class="mostrador">
     <!-- 04/11: o tipo vem PRIMEIRO, como num banco. Antes era o botão final, e o valor
          ficava sem sentido (saiu? entrou?) até o último toque. -->
+    <!-- v81 (L1.4): a pergunta da madrugada, uma vez, só para quem tem o padrão nos dados -->
+    <div class="pergunta-vero lancar-madrugada" id="lancar-madrugada" hidden></div>
     <div class="tipo-seg" id="lancar-tipo" role="group" aria-label="Saiu ou entrou">
       <button type="button" data-tipo="saida"><svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>Saiu</button>
       <button type="button" data-tipo="entrada"><svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7L7 17M7 9v8h8"/></svg>Entrou</button>
@@ -77,7 +79,7 @@
          depois de tudo já preenchido à mão, e o atalho perdia o sentido. -->
     <div id="campo-frase" class="campo-frase">
       <div class="frase-linha">
-        <input type="text" id="lancar-frase" maxlength="160" autocomplete="off" placeholder="Ou escreva: gasolina 50 ontem" aria-label="Escreva o lançamento numa frase">
+        <input type="text" id="lancar-frase" maxlength="160" autocomplete="off" placeholder="Ou escreva: mercado 50 ontem" aria-label="Escreva o lançamento numa frase">
         <button class="btn microfone" id="lancar-microfone" data-acao="ouvir" aria-label="Falar o lançamento" hidden>
           <svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         </button>
@@ -98,7 +100,7 @@
     <div class="detalhes">
       <label class="campo">
         <span class="rotulo">Descrição</span>
-        <input type="text" id="lancar-nota" maxlength="120" inputmode="text" autocomplete="off" placeholder="Feira, gasolina, diária…">
+        <input type="text" id="lancar-nota" maxlength="120" inputmode="text" autocomplete="off" placeholder="Mercado, farmácia, lanche…">
       </label>
       <div class="campo" id="campo-categoria">
         <span class="rotulo">Categoria</span>

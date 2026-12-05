@@ -1,7 +1,7 @@
 {
   "name": "Vero",
   "short_name": "Vero",
-  "description": "Finanças da casa: para onde foi o dinheiro e quanto ainda dá para gastar. Os dados ficam no aparelho.",
+  "description": "Finanças da casa: para onde foi o dinheiro e quanto ainda dá para gastar. Sem conta, os dados ficam só no aparelho; com conta, vão para o banco do Vero para sincronizar com a sua casa.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

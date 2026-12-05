@@ -2610,7 +2610,7 @@ body { background-color: var(--chao); }
 :root:not([data-tema="claro"]) .desfazer { border-color: transparent; border-radius: 22px; background: var(--ob-pedra); box-shadow: var(--ob-luz), 0 14px 30px -8px rgba(2,6,23,.75); }
 :root:not([data-tema="claro"]) .abas { border-bottom-color: rgba(242,235,210,.08); }
 
-/* v74 (25/11): "Seu dia" (fechar o dia em um toque) e a reserva para o colchão. */
+/* v74 (25/11): "Seu dia" (fechar o dia em um toque) e a reserva ("Separar uma parte do que entra"). */
 .seu-dia { display: flex; flex-direction: column; gap: 12px; margin: 10px 0; }
 .seu-dia-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .seu-dia-cab b { font-size: 13px; font-weight: 500; color: var(--on-surface-muted); }
@@ -2942,3 +2942,136 @@ html body #tela select.pv-cat-sel { flex: 1 1 150px; width: auto; min-width: 0; 
   .pn-trabalho-pergunta { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
   .pn-trabalho-botoes { flex: none; grid-template-columns: auto auto; }
 }
+
+/* ── v81 · LOTE 1 · "Não quebra, não culpa e serve a qualquer pessoa" (04/12) ─────────────────
+   Nenhuma cor nova: navy, creme e ice (a paleta fechada). */
+
+/* (1) O VERMELHO SAI da Contenção e da folha de lançar (decisão do dono, 04/12 18h56, botão "a").
+   A Contenção se lê pela FORMA: o selo vira bloco invertido (creme cheio, letra navy), em cima do
+   herói navy de dia e de noite. A saída na folha se lê pela FORMA e pelo SINAL: o seletor ativo e o
+   botão de lançar são o creme cheio de sempre, e o valor ganha o "−" na frente. O verde do "entrou"
+   continua (não estava na pergunta). */
+:root, :root[data-tema="escuro"], :root[data-tema="claro"] { --modo-saida: var(--creme); }
+.v2-selo.contencao, .v3-selo.contencao { color: #05113B; background: var(--creme); border-color: var(--creme); }
+.v2-selo.contencao i, .v3-selo.contencao i { background: #05113B; box-shadow: none; }
+.v3-leitura.contencao > i { background: var(--acento); box-shadow: none; }
+.v2-numero.coral { color: inherit; }
+#folha-lancar[data-modo="saida"] .tipo-seg button.activo { background: var(--creme); color: #05113B; font-weight: 700; }
+#folha-lancar[data-modo="saida"] #lancar-confirmar:not(:disabled) { background: var(--creme) !important; color: #05113B !important; border-color: var(--creme) !important; }
+#lancar-valor.com-sinal-saida::before { content: "−"; margin-right: 0.06em; font-weight: inherit; }
+/* No tema claro a folha é creme: o "creme cheio" vira navy cheio, para o botão continuar sendo o mais forte. */
+:root[data-tema="claro"] #folha-lancar[data-modo="saida"] .tipo-seg button.activo,
+:root[data-tema="claro"] #folha-lancar[data-modo="saida"] #lancar-confirmar:not(:disabled) { background: #05113B !important; color: #F2EBD2 !important; border-color: #05113B !important; }
+
+/* (2) "Esperando a entrada": neutro, contorno ice, sem bloco cheio (não é alerta). */
+.v2-selo.esperando, .v3-selo.esperando { color: var(--gelo-luz, #CFE6FA); background: transparent; border: 1px solid rgba(158, 197, 232, 0.55); }
+.v2-selo.esperando i, .v3-selo.esperando i { background: transparent; border: 1.5px solid currentColor; box-shadow: none; width: 6px; height: 6px; }
+.heroi-estado.esperando .selo-estado { background: transparent; }
+
+/* (3) A ficha "O que significa": um "?" pequeno no herói. O BOTÃO tem 44x44 (o alvo de toque inteiro, medido pela
+   telas.js); o círculo de 24px é só o desenho (::before). As margens negativas não deixam os 44px crescerem a linha. */
+.sig-btn { position: relative; flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -10px -10px -10px auto;
+  border: 0; border-radius: 50%; background: transparent; color: #CFE6FA; font: inherit; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; }
+.sig-btn::before { content: ""; position: absolute; inset: 10px; border-radius: 50%; border: 1px solid rgba(158, 197, 232, 0.5); pointer-events: none; }
+.v2-heroi-cabeca .v2-selo + .sig-btn, .v3-heroi-cabeca .v3-selo + .sig-btn { margin-left: -6px; }
+.v2-heroi-cabeca { flex-wrap: nowrap; }
+.v2-heroi-cabeca .v2-heroi-rotulo { flex: 1 1 auto; min-width: 0; }
+.v3-heroi-cabeca .v3-rot { flex: 1 1 auto; min-width: 0; }
+.sig-item { padding: 10px 0; border-bottom: 1px solid var(--outline); }
+.sig-item:last-of-type { border-bottom: 0; }
+.sig-item b { font-size: 15px; }
+.sig-item .frase { margin: 4px 0 0; }
+
+/* (4) Perguntas de um toque (madrugada, "recebe por dia?"): a mesma forma do "Seu dia". */
+.pergunta-vero { margin: 0 0 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(var(--ac-rgb), 0.35); background: rgba(var(--ac-rgb), 0.08); }
+.pergunta-vero[hidden] { display: none; }
+.pergunta-vero p { margin: 0; font-size: 14px; font-weight: 600; color: var(--t1, var(--on-surface)); }
+.pergunta-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.pergunta-botoes .btn { min-height: 44px; margin: 0; }
+.lancar-madrugada { max-width: 420px; margin: 0 auto 12px; }
+
+/* (5) "Falta pagar" igual nas duas telas; a dívida numa linha própria. */
+.linha-dividas { margin: 4px 0 0; font-size: 13.5px; color: var(--t2, var(--on-surface-muted)); }
+.linha-dividas b { color: var(--t1, var(--on-surface)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* (6) Metas e Ocasiões em Contas. */
+.c-metas .meta-linha { padding: 10px 0; border-bottom: 1px solid var(--outline); }
+.c-metas .meta-linha:last-of-type { border-bottom: 0; }
+.c-metas .pn-meta-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.c-metas .pn-meta-topo .titulo-editavel { min-width: 0; }
+.c-metas .pn-meta-topo .sem-quebra { white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+.c-metas .pn-meta-barra { margin-top: 8px; }
+.c-metas .pn-meta-sub { display: block; margin-top: 6px; font-size: 12.5px; color: var(--t2, var(--on-surface-muted)); }
+.c-metas .meta-guardei { margin-top: 8px; }
+.c-metas .c-oc-tit { margin-top: 6px; text-transform: none; }
+.c-metas .pn-oc { padding: 8px 0; }
+.c-metas .c-metas-vazio { padding-top: 4px; }
+
+/* (7) Folhas de escolha (Quem usa). */
+.escolhas { display: grid; gap: 8px; margin: 14px 0 8px; }
+.escolhas .btn { width: 100%; min-height: 48px; }
+.btn.escolha.activo { background: var(--creme); color: #05113B; border-color: var(--creme); }
+:root[data-tema="claro"] .btn.escolha.activo { background: #05113B; color: #F2EBD2; border-color: #05113B; }
+
+/* (8) Primeiro uso em 3 perguntas. */
+.bv-passos { display: flex; gap: 6px; margin: 18px 0 0; }
+.bv-passos i { width: 22px; height: 4px; border-radius: 4px; background: rgba(158, 197, 232, 0.25); }
+.bv-passos i.activo { background: #CFE6FA; }
+.bv-passos i.feito { background: rgba(158, 197, 232, 0.6); }
+.bv-escolher .bv-pergunta { margin-top: 14px; }
+.bv-escolhas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bv-escolhas .btn { margin: 0; min-height: 52px; }
+/* A escolha feita: bloco cheio (creme no escuro, navy no claro). Com #portao, porque a regra do botão do portão
+   ganhava e a escolha não aparecia (escuro) ou ficava navy sobre navy (claro): medido nas fotos de 05/12. */
+#portao .bv-escolhas .btn.activo, #portao .bv-semana .btn.activo { background: #F2EBD2; color: #05113B; border-color: #F2EBD2; }
+:root[data-tema="claro"] #portao .bv-escolhas .btn.activo, :root[data-tema="claro"] #portao .bv-semana .btn.activo { background: #05113B; color: #F2EBD2; border-color: #05113B; }
+:root[data-tema="claro"] .bv-passos i { background: rgba(5, 17, 59, 0.14); }
+:root[data-tema="claro"] .bv-passos i.activo { background: #05113B; }
+:root[data-tema="claro"] .bv-passos i.feito { background: rgba(5, 17, 59, 0.45); }
+.bv-extra { margin-top: 14px; }
+.bv-extra[hidden] { display: none; }
+.bv-extra > .frase { margin: 0 0 8px; }
+.bv-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.bv-semana .btn { margin: 0; min-height: 44px; padding: 0; font-size: 13px; }
+.bv-mes { display: flex; gap: 8px; align-items: stretch; }
+.bv-no-dia { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.bv-no-dia input { width: 76px; min-height: 48px; font-size: 18px; text-align: center; }
+.bv-mes .btn { flex: none; width: auto; margin: 0; padding: 0 14px; }
+
+/* (9) L1.8 · A folha de lançar inteira em telas baixas: a tecla 0 e o botão "Lançar" à vista sem rolar.
+   Medido (Chrome, 375 de largura): em 629 de altura a linha "00 · 0 · ⌫" ficava sob o rodapé (zeroTop 558,
+   rodapeTop 549). Abaixo de 760 de altura: cabeçalho, valor e teclado em altura relativa; abaixo de 640,
+   mais apertado e os atalhos recolhidos. Só no celular (a janela do PC tem a própria altura). */
+@media (max-width: 639px) and (max-height: 760px) {
+  #folha-lancar .cabeca { min-height: 50px; padding-top: 6px; padding-bottom: 6px; }
+  #folha-lancar .mostrador { padding-top: 10px; }
+  #folha-lancar .tipo-seg button { min-height: 38px; }
+  #folha-lancar .campo-frase { margin-top: 8px; }
+  #folha-lancar .frase-linha input { min-height: 40px; }
+  #folha-lancar #frase-dica:empty { display: none; }
+  #folha-lancar .valor-centro { padding: 8px 0 4px; }
+  #folha-lancar .valor-centro .numero-grande { font-size: clamp(34px, 7.2vh, 48px); margin-top: 2px; }
+  #folha-lancar .teclado { gap: 5px; margin-top: 6px; }
+  #folha-lancar .teclado button { min-height: clamp(40px, 7vh, 56px); height: clamp(40px, 7vh, 56px); font-size: 20px; }
+  #folha-lancar .rodape-folha { padding-top: 8px; padding-bottom: 8px; }
+  #folha-lancar .rodape-folha .btn { min-height: 48px; }
+}
+@media (max-width: 639px) and (max-height: 640px) {
+  #folha-lancar .atalhos { display: none !important; }
+  #folha-lancar .campo-frase .frase { font-size: 12.5px; margin: 4px 0 0; }
+  #folha-lancar .valor-centro .rotulo { font-size: 11px; }
+}
+/* (6b) No PC (tela única, nada rola por dentro): Metas e Ocasiões ganham a terceira coluna de baixo, com as
+   páginas "1 2 3 ›" de sempre quando não cabem. */
+@media (min-width: 1180px) and (min-height: 600px) {
+  body .tela-grade.contas:has(.c-metas) { grid-template-areas: "heroi heroi prox" "todas todas metas"; }
+  body .tela-grade.contas:has(.c-metas):has(.c-atras) { grid-template-areas: "heroi heroi prox" "atras todas metas"; }
+  body .tela-grade.contas:has(.c-metas):not(:has(.c-prox)) { grid-template-areas: "heroi heroi heroi" "todas todas metas"; }
+  body .tela-grade.contas:has(.c-metas):has(.c-atras):not(:has(.c-prox)) { grid-template-areas: "heroi heroi heroi" "atras todas metas"; }
+  .tela-grade.contas > .c-metas { grid-area: metas; }
+  body .tela-grade.contas .bloco.he > .linha-dividas { grid-column: 1; grid-row: 4; margin: 2px 0 0; }
+}
+
+/* v81 (revisão de 05/12): o aviso de que o microfone não abre mais sozinho, dentro da dica da folha.
+   O botão parece um link (forma, não cor nova) e tem 44px de toque sem empurrar a linha. */
+#frase-dica .link-aviso { display: inline-block; background: none; border: 0; padding: 12px 4px; margin: -12px 0; font: inherit; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
