@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 81;
+const VERSAO = 82;
 let soMemoria = false;
 
 const VAZIO = {
@@ -216,6 +216,11 @@ function dinheiroReal(c) {
 function dinheiro(c) {
   return S.config.oculto ? 'R$ ••••' : dinheiroReal(c);
 }
+/* v82 (L2.0, a régua): numa frase que quebra linha, o "R$" e o número ficam juntos.
+   Só muda ONDE a linha quebra: o texto, o valor e a conta são os mesmos. Recebe HTML já escapado. */
+function valorInteiro(html) {
+  return String(html).replace(/−?R\$ (?:••••|[\d.]+(?:,\d{2})?)/g, function (v) { return '<span class="sem-quebra">' + v + '</span>'; });
+}
 function numeroGrande(c, real) {
   if (S.config.oculto && !real) return '<span class="moeda">R$</span>••••';
   const p = partes(c);
@@ -259,7 +264,9 @@ function daVista(x) {
   return v === 'todos' || (x.vaga || minhaVaga()) === v;
 }
 function lancamentosVistos() { return S.lancamentos.filter(daVista); }
-function contasVistas() { return S.contas.filter(function (c) { return papelNaVista(c) !== null; }); }
+/* v82 (L2.1): a entrada programada (salário, vale) e a compra parcelada no cartão moram na mesma lista, mas não
+   são conta a pagar: ficam fora daqui, e por isso fora do "Falta pagar", do Sobrou e do limite do dia. */
+function contasVistas() { return S.contas.filter(function (c) { return !ehEntrada(c) && !c.cartao && papelNaVista(c) !== null; }); }
 /** v65 (25/11): UMA regra para "esta conta conta neste mês" — ativa e já começada. O Painel dizia
     "6 de 6 pagas" e a tela Contas "1 de 7 por pagar": cada um filtrava de um jeito. */
 function contaValeNoMes(c, mes) {
@@ -267,7 +274,45 @@ function contaValeNoMes(c, mes) {
      A "Internet celular" começava em dezembro mas foi paga a 11/11: Gastos somava o pagamento e
      Painel/Contas ignoravam a conta — os "R$ 40 fantasmas". Paga no mês, conta no mês. */
   if (c.pagos && c.pagos[mes]) return true;
-  return c.ativa !== false && !(/^\d{4}-\d{2}$/.test(c.desde || '') && c.desde > mes);
+  return c.ativa !== false && !(/^\d{4}-\d{2}$/.test(c.desde || '') && c.desde > mes) && caiNoMes(c, mes);   // v82: a repetição
+}
+
+/* ── v82 · L2.1 LANÇAMENTO PROGRAMADO (05/12) ───────────────────────────────────────────────────────────────────
+   A conta fixa virou um caso de um modelo só, para tudo o que se repete. Campos novos, todos opcionais: a conta
+   antiga, sem eles, é "a pagar, todo mês, valor fixo", exatamente como era (a prova da migração confere).
+     tipo      'saida' (padrão) | 'entrada': a entrada programada NUNCA soma no Sobrou antes de chegar ("Recebi")
+     cada      'mes' (padrão) | 'meses' (a cada n meses) | 'ano' | 'semana' e 'quinzena' (só entrada)
+     n         o intervalo de 'meses' (2, 3 ou 6)
+     mesBase   'AAAA-MM', o mês em que cai ('ano' e 'meses')
+     parcelas  quantas são; p1 = 'AAAA-MM' da 1.ª. "3 de 10" é o 3.º mês contado de p1; depois da última, some
+     fim       'AAAA-MM', o último mês (opcional)
+     estimado  o valor aprende com a média dos 3 últimos pagamentos
+     debito    débito automático: "Paguei" de 1 toque, sem perguntar o valor (e sem aviso no celular)
+     cartao    id da carteira-cartão: compra parcelada no cartão (cada parcela vira um lançamento no mês dela)
+     aparelho  nasceu com algo que o banco ainda não guarda: NUNCA vai pela sincronização (etapa B)
+   Com conta, tudo isto fica SÓ NESTE APARELHO (sync.js não envia e devolve ao ler): "neste aparelho por enquanto". */
+function ehEntrada(c) { return !!c && c.tipo === 'entrada'; }
+function ehMes(m) { return /^\d{4}-\d{2}$/.test(m || ''); }
+function mesesEntre(a, b) { return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)); }
+/** A ocorrência deste mês existe pela regra de repetição? (Todo mês: sempre.) */
+function caiNoMes(c, mes) {
+  if (c.parcelas > 0 && ehMes(c.p1)) { const k = mesesEntre(c.p1, mes); return k >= 0 && k < c.parcelas; }
+  if (ehMes(c.fim) && mes > c.fim) return false;
+  if (c.cada === 'ano' || c.cada === 'meses') {
+    const base = ehMes(c.mesBase) ? c.mesBase : c.desde;
+    if (!ehMes(base)) return true;
+    const passo = c.cada === 'ano' ? 12 : Math.max(2, Math.min(12, Number(c.n) || 2)), k = mesesEntre(base, mes);
+    return k >= 0 && k % passo === 0;
+  }
+  return true;
+}
+/** "3 de 10": a parcela que cai neste mês (0 = não é parcelada). */
+function numeroDaParcela(c, mes) { return c.parcelas > 0 && ehMes(c.p1) ? mesesEntre(c.p1, mes) + 1 : 0; }
+/** O valor que se espera: o cadastrado ou, se muda todo mês, a média dos 3 últimos pagamentos. Dividida fica no fixo. */
+function centavosDe(c) {
+  if (!c.estimado || eDividida(c)) return c.centavos;
+  const ult = Object.keys(c.pagos || {}).sort().slice(-3).map(function (m) { return c.pagos[m].centavos; }).filter(function (v) { return v > 0; });
+  return ult.length ? Math.round(ult.reduce(function (a, v) { return a + v; }, 0) / ult.length) : c.centavos;
 }
 
 /* 10/11 noite: a conta dividida existe UMA vez, na carteira de quem a cadastrou, mas pesa
@@ -307,7 +352,7 @@ function outroJaPagou(c, mes) { return eDividida(c) && (mes < DIVISAO_PESA_DESDE
 /** Quanto desta conta ainda falta pagar no mês, na vista aberta. */
 function faltaDaConta(c, mes) {
   const p = papelNaVista(c);
-  const a = donoPagou(c, mes) ? 0 : c.centavos;
+  const a = donoPagou(c, mes) ? 0 : centavosDe(c);   // v82: o estimado aprende; sem ele, c.centavos
   const b = outroJaPagou(c, mes) ? 0 : parteDoOutro(c);
   // O Total é a soma das carteiras da casa: a parte de quem não tem carteira aqui (ou de
   // quem usa o app sem conta) não é dinheiro desta casa, e não entra.
@@ -316,7 +361,7 @@ function faltaDaConta(c, mes) {
 /** O valor da conta na vista aberta, pago ou não: o que a linha mostra. */
 function valorNaVista(c) {
   const p = papelNaVista(c);
-  return p === 'tudo' ? (vagaDoOutro(c) ? c.total : c.centavos) : p === 'outro' ? parteDoOutro(c) : c.centavos;
+  return p === 'tudo' ? (vagaDoOutro(c) ? c.total : centavosDe(c)) : p === 'outro' ? parteDoOutro(c) : centavosDe(c);
 }
 /** Na vista de quem paga o resto, "Paguei" marca a parte dessa pessoa (o registro que a v35
     já tinha), nunca a do dono: senão a Ana tocava em Paguei e quitava a metade do SAS. */
@@ -325,7 +370,7 @@ function acaoDePagar(c, mes) {
   if (p === 'outro') return 'outro-pagou';
   // No Total, se o dono já pagou, o que falta é a parte do outro: "Paguei" não pode pagar o dono de novo.
   if (p === 'tudo' && donoPagou(c, mes) && !outroJaPagou(c, mes) && vagaDoOutro(c)) return 'outro-pagou';
-  return 'pagar';
+  return c.debito && !eDividida(c) ? 'pagar-debito' : 'pagar';   // v82 (L2.1): débito automático = 1 toque
 }
 /** A ref que acompanha a ação: 'outro-pagou' leva sempre o mês; 'pagar' só quando é de mês passado. */
 function refDePagar(c, mes) {
@@ -411,7 +456,7 @@ function vencimentoEm(c, mes) { return mes + '-' + p2(Math.min(c.dia, diasNoMes(
 /** A que mês um pagamento pertence. A conta de outubro paga em novembro saiu do dinheiro
     de novembro, mas quita outubro: sem isto, novembro aparecia pago e outubro não. */
 function mesDoPagamento(l) {
-  const m = /^mes:(\d{4}-\d{2})$/.exec(l.origem || '');
+  const m = /^mes:(\d{4}-\d{2}(?:-\d{2})?)$/.exec(l.origem || '');   // v82: 'mes:AAAA-MM-DD' = a entrada daquela semana
   return m ? m[1] : mesDe(l.data);
 }
 
@@ -430,6 +475,7 @@ function contasAtrasadas() {
     for (let m = temDesde ? c.desde : mesDe(ci.de); m <= ultimo; m = mesSeguinte(m)) {
       const venc = vencimentoEm(c, m);
       if (venc >= ci.de) break;
+      if (!caiNoMes(c, m)) continue;   // v82: IPVA de março não fica "atrasado" em abril
       if (faltaDaConta(c, m) > 0) lista.push({ conta: c, mes: m, venc: venc, centavos: faltaDaConta(c, m) });
     }
   });
@@ -528,6 +574,8 @@ function calc() {
     faltaPagar: contasFalta + euDevo,
     livre: livre,
     aReceber: abertos('emprestei').reduce(function (a, e) { return a + falta(e); }, 0),
+    // v82 (L2.1): a entrada programada que ainda não chegou. Só se MOSTRA ("Vai entrar"); fora do livre e do limite.
+    aReceberProg: aReceberProgramado().reduce(function (a, x) { return a + x.centavos; }, 0),
     limite: limiteDoDia(livre),
     gastoHoje: gastoDeHoje()
   };
@@ -992,6 +1040,7 @@ function escolherTema(t) {
 
 function desenhar() {
   aplicarTema();
+  postarParcelas();   // v82 (L2.4): a parcela do cartão do mês que chegou vira lançamento (uma vez só)
   /* v80: #/gastos vira #/painel TROCANDO a entrada do histórico (replaceState), não somando outra:
      assim o Voltar do celular sai do Painel para a tela de antes, e não cai de novo em #/gastos. */
   if (location.hash === '#/gastos' && typeof history !== 'undefined' && history.replaceState) history.replaceState(null, '', '#/painel');
@@ -1673,7 +1722,7 @@ function inicioV2(n, p, r, ficou, pctFicou, est, abas, pode, pulso) {
     heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) +
     linhaReserva(n) +
     // v79: a Leitura do Vero saiu (ordem dele) e a faixa da agenda subiu para dentro do herói (avisoHojeAmanha).
-    cartaoSeuDia() +
+    (cartaoSeuDia() || cartaoRevisao()) +   // v82 (L2.5): o dia primeiro; fechado o dia, a semana ou o mês
     oDeSempreV2() +
     listaV2(p) +
     secaoParaOndeTiles(p) +
@@ -1744,7 +1793,7 @@ function inicioPCv3(n, p, r, ficou, est, abas, pode, pulso) {
     '<div class="v3-esq">' + '<div class="v3-esq-topo">' + heroiPCv3(n, p, r, ficou, est, pode, pulso) + linhaReserva(n) + '</div>' +
       '<section class="bloco v3-hoje">' + oDeSempreV2() + listaV2(p) + '</section>' +
       cartaoContas(n) + '</div>' +
-    '<div class="v3-dir">' + '<div class="v3-cal-pilha">' + cartaoSeuDia() + calendarioDoMes(true) + '</div>' + conversaCartao() + '</div>' +
+    '<div class="v3-dir">' + '<div class="v3-cal-pilha">' + (cartaoSeuDia() || cartaoRevisao()) + calendarioDoMes(true) + '</div>' + conversaCartao() + '</div>' +
   '</div>';
 }
 
@@ -2383,7 +2432,7 @@ function abrirDia(data) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return;
   const fer = feriadoEm(data), ag = agendaDoDia(data), mes = data.slice(0, 7);
   const vence = contasVistas().filter(function (c) {
-    return c.ativa !== false && vencimentoEm(c, mes) === data && !(/^\d{4}-\d{2}$/.test(c.desde || '') && c.desde > mes);
+    return c.ativa !== false && vencimentoEm(c, mes) === data && !(/^\d{4}-\d{2}$/.test(c.desde || '') && c.desde > mes) && caiNoMes(c, mes);
   });
   const teveLanc = data <= hoje() && lancamentosVistos().some(function (l) { return l.data === data; });
   let html = '';
@@ -3206,20 +3255,20 @@ function telaContas(n) {
     const quitada = faltaDaConta(c, mes) === 0;
     const venc = mes + '-' + p2(Math.min(c.dia, diasNoMes(mes)));
     const atrasada = !quitada && venc < h;
-    const valor = papel === 'dono' ? (pago ? pago.centavos : c.centavos) : valorNaVista(c);
+    const valor = papel === 'dono' ? (pago ? pago.centavos : centavosDe(c)) : valorNaVista(c);
     const faltam = diasEntre(h, venc);
     const html = linhaHtml({
       icone: quitada ? 'certo' : iconeDoGasto(c.nome),
       cor: familiaDe(c.nome) || 'casa',
       titulo: tituloEditavel('editar-conta', c.id, esc(c.nome)),
       sub: quitada ? (pago && papel !== 'outro' ? 'Pago em ' + porExtensoData(pago.data) : 'Pago')
-        : papel === 'tudo' && pago ? 'Falta a parte de ' + nomeOutro(c)
+        : prefixoDoRepete(c, mes) + (papel === 'tudo' && pago ? 'Falta a parte de ' + nomeOutro(c)
         : atrasada ? 'Venceu dia ' + c.dia
-        : faltam === 0 ? 'Vence hoje' : faltam === 1 ? 'Vence amanhã' : 'Vence dia ' + c.dia + ' · em ' + faltam + ' dias',
-      extra: quitada ? '' : linhaDivisao(c, mes),
+        : faltam === 0 ? 'Vence hoje' : faltam === 1 ? 'Vence amanhã' : 'Vence dia ' + c.dia + ' · em ' + faltam + ' dias'),
+      extra: (quitada ? '' : linhaDivisao(c, mes)) + marcaAparelho(c),
       acaoDireita: papel === 'outro' ? botao('outro-pagou', c.id + '|' + mes, quitada ? 'Desfazer' : 'Paguei', quitada)
         : papel === 'tudo' && pago && !quitada && vagaDoOutro(c) ? botao('outro-pagou', c.id + '|' + mes, 'Paguei')
-        : pago ? botao('despagar', refDePagar(c, mes), 'Desfazer', true) : botao('pagar', refDePagar(c, mes), 'Paguei'),
+        : pago ? botao('despagar', refDePagar(c, mes), 'Desfazer', true) : botao(acaoDePagar(c, mes), refDePagar(c, mes), 'Paguei'),
       centavos: valor,
       classes: 'conta-linha ' + (atrasada ? 'atrasada ' : '') + (quitada ? 'fraca recolhida' : '')
     });
@@ -3265,6 +3314,7 @@ function telaContas(n) {
         (atrasadas.length === 1 ? (cicloLigado() ? ' E 1 de antes do salário.' : ' E 1 de mês passado.') : atrasadas.length ? ' E ' + atrasadas.length + (cicloLigado() ? ' de antes do salário.' : ' de meses passados.') : '') + '</p>' +
       reguaDasContas(mes) +
     '</section>' +
+    cartaoSugestao() +   // v82 (L2.2)
     proxHtml +
     (linhasAtrasadas ? '<section class="bloco c-atras" data-paginar=".lista-pag" data-chave="atras"><h2 class="secao"><span class="rotulo">' + (cicloLigado() ? 'Venceram antes do salário' : 'De meses passados') + '</span></h2><div class="lista-pag">' + linhasAtrasadas + '</div></section>' : '') +
     '<section class="bloco c-todas" data-paginar=".lista-pag" data-chave="contas"><h2 class="secao"><span class="rotulo">Todas as contas</span>' +
@@ -3272,7 +3322,7 @@ function telaContas(n) {
       (linhas || linhasPagas ? (linhas ? '<div class="lista-pag grade-cartoes">' + linhas + '</div>' : '<p class="vazio">Tudo pago este mês.</p>') +
         (linhasPagas ? '<h3 class="c-pagas-tit">Já pagas</h3><div class="grade-cartoes c-pagas">' + linhasPagas + '</div>' : '')
         : '<p class="vazio">Nenhuma conta fixa cadastrada. Comece pelas que se repetem todo mês: aluguel, luz, água, internet.</p>') +
-    '</section>' + metasHtml() + '</div>';
+    '</section>' + ladoDeContas() + '</div>';   // v82: L2.1 e L2.4 (Vai entrar, Cartões, Mais adiante e Metas)
 }
 /** v81 (L1.7): a dívida ("peguei", em aberto, a devolver no ciclo) numa linha própria, igual no Início e em Contas. */
 function linhaDividas(n) {
@@ -3692,8 +3742,8 @@ function ajustesCategorias() {
   }).join('');
   // A legenda das cores (10/11): é aqui que ele aprende que azul é casa e damasco é comida.
   const legenda = '<p class="frase" style="margin-top:4px">Cada família de gasto tem uma cor, para achar na lista de relance:</p>' +
-    '<div class="legenda-cor">' + FAMILIAS.map(function (f) { return '<span><i class="cor-' + f[0] + '"></i>' + f[1] + '</span>'; }).join('') +
-    '<span><i style="background:rgba(var(--tinta-rgb),.12)"></i>O resto</span></div>';
+    '<div class="legenda-cor">' + FAMILIAS.map(function (f) { return '<span><svg class="cor-' + f[0] + '" aria-hidden="true"></svg>' + f[1] + '</span>'; }).join('') +
+    '<span><svg aria-hidden="true" style="background:rgba(var(--tinta-rgb),.12)"></svg>O resto</span></div>';
   return blocoAjuste('Suas categorias', legenda +
     (linhas || '<p class="frase">Nenhuma ainda. As categorias padrão, como Mercado e Moradia, estão sempre disponíveis.</p>') +
     '<div style="margin-top:10px">' + botao('nova-categoria', '', 'Nova categoria') + '</div>');
@@ -3761,7 +3811,7 @@ function ajustesAparelho() {
 
 function telaAjustes(n) {
   const c = window.veroConta ? window.veroConta() : { disponivel: false };
-  return ajustesConta(c) + ajustesCasa(c) + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
+  return ajustesConta(c) + ajustesCasa(c) + ajustesCarteirasAqui() + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
     (c.ligado && c.conversa ? blocoAjuste('Conversa com a IA', linhaAjuste('Mensagens guardadas neste aparelho', String(c.conversa), botao('apagar-conversa', '', 'Apagar'))) : '') +
     ajustesAparelho() +
     '<section class="bloco"><div class="sobre-vero">Vero</div><p class="frase">Feito pela SAS. O app calcula e os números são seus.</p></section>';
@@ -4127,7 +4177,7 @@ function conversaCartao() {
     '<div class="conversa-cabeca"><span class="ico">' + icone('conversa') + '</span>' +
       '<div><h2 class="titulo-cartao">Fale com o Vero</h2><small>' + (pode ? 'Pergunte qualquer coisa sobre o que você lançou.' : 'Com uma conta eu respondo sobre os seus lançamentos.') + '</small></div></div>' +
     '<p class="fala-vero' + (noite ? ' noite' : '') + '" data-acao="perguntar">' +
-      (noite ? '<small class="fala-quando">Resumo da noite</small>' + esc(noite) : esc(fala)) + '</p>' +
+      (noite ? '<small class="fala-quando">Resumo da noite</small>' + valorInteiro(esc(noite)) : valorInteiro(esc(fala))) + '</p>' +
     '<div class="conversa-campo">' +
       '<input type="text" id="ia-inicio" maxlength="500" autocomplete="off" placeholder="Pergunte ao Vero" aria-label="Sua pergunta ao Vero" value="' + esc(perguntaPendente) + '">' +
       (reconhecedor() ? '<button class="btn microfone" data-acao="ia-ouvir" aria-label="Falar a pergunta"><svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : '') +
@@ -4221,6 +4271,7 @@ function abrirFolha(l) {
   }).join('');
   const data = document.getElementById('lancar-data');
   document.getElementById('lancar-apagar').hidden = !l;
+  document.getElementById('lancar-apagar-escolha').hidden = true;   // v82: a pergunta da parcela nasce fechada
   // Esquecer de lançar é normal: o gasto de ontem entra com a data de ontem.
   data.value = l ? l.data : dataPadraoNova();
   tipoPelaFrase = false; donoAntesDaFrase = '';
@@ -4242,6 +4293,7 @@ function abrirFolha(l) {
   if (!l) avisoMicrofone();
   document.getElementById('lancar-microfone').hidden = !reconhecedor();
   pintarAtalhos(!l);
+  abrirOnde(l);   // v82 (L2.3/L2.4): "Pago com" (só com carteira criada) e as parcelas do cartão
   pintarValor();
   pintarPerguntaMadrugada();
   document.getElementById('folha-lancar').hidden = false;
@@ -4328,6 +4380,7 @@ function pintarFichas() {
       (d[0] === 'outro' ? icone('agenda') : '') + d[1] + '</button>';
   }).join('');
   data.classList.toggle('escondido', dataLivre);
+  pintarOnde(emEdicao ? S.lancamentos.find(function (x) { return x.id === emEdicao; }) : null);   // v82: segue o tipo (Pago com / Entrou em)
 }
 function fecharFolhas() {
   document.getElementById('folha-lancar').hidden = true;
@@ -4465,12 +4518,28 @@ function corrigir(tipo) {
     mudancas.ocasiao = document.getElementById('lancar-ocasiao').value.trim().slice(0, 40);
   }
   aplicarEdicao(l.id, mudancas);
+  // v82: a carteira daqui (S.config) muda junto; a parcela do cartão fica no cartão dela
+  const lc = S.lancamentos.find(function (x) { return x.id === l.id; });
+  if (lc && !ligado && !lc.prog) { aplicarOnde(lc); guardar(); }
   fecharFolhas();
   desenhar();
   oferecerDesfazer('Lançamento corrigido', reporDe(antes));
 }
 
 function apagarLancamento() {
+  // v82 (correção 05-06/12): a parcela de uma compra no cartão que ainda tem próximas pergunta na própria folha.
+  // Antes apagava só a linha e a programação seguia: "(2 de 10)" voltava no mês seguinte sem a pessoa ter comprado.
+  const l = S.lancamentos.find(function (x) { return x.id === emEdicao; }), n = proximasDaParcela(l);
+  if (n > 0) {
+    const c = S.contas.find(function (x) { return x.id === l.prog; });
+    document.getElementById('lancar-apagar-pergunta').textContent = 'Esta é a parcela ' + (l.parc || 1) + ' de ' + c.parcelas +
+      ' de uma compra no cartão. Ainda ' + (n === 1 ? 'falta 1 parcela' : 'faltam ' + n + ' parcelas') + '. O que você quer apagar?';
+    document.getElementById('lancar-apagar').hidden = true;
+    const e = document.getElementById('lancar-apagar-escolha');
+    e.hidden = false;
+    if (e.scrollIntoView) e.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   const antes = JSON.stringify(S);
   removerLancamento(emEdicao);
   fecharFolhas();
@@ -4495,7 +4564,11 @@ function lancar(tipo) {
     conta: null, emprestimo: null, em: Date.now(),
     vaga: lerDono('lancar-dono')
   };
+  aplicarOnde(l);   // v82 (L2.3): a carteira escolhida em "Pago com"
+  const kCartao = carteiraAqui(l.cart), nParc = tipo === 'saida' && kCartao && kCartao.tipo === 'cartao' ? parcelasFolha : 1;
   S.lancamentos.push(l);
+  // v82 (L2.4): no cartão em N vezes, a compra vira um programado e cada parcela cai no mês dela
+  if (nParc > 1) comprarParcelado(l, nParc);
   if (tipo === 'saida') S.config.dicaVista = true;   // v81: a dica do primeiro lançamento já cumpriu o papel
   guardar();
   fecharFolhas();
@@ -4505,8 +4578,9 @@ function lancar(tipo) {
   desenhar();
   // Lançado para a outra pessoa, não aparece nesta tela: o aviso diz para onde foi.
   const paraOutra = daVista(l) ? '' : ' para ' + nomeDaVaga(l.vaga);
-  oferecerDesfazer((tipo === 'saida' ? 'Saiu ' : 'Entrou ') + dinheiro(centavos) + (quando === hoje() ? '' : ' em ' + porExtensoData(quando)) + paraOutra, function () {
-    S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
+  oferecerDesfazer((tipo === 'saida' ? 'Saiu ' : 'Entrou ') + dinheiro(nParc > 1 ? l.centavos : centavos) + (nParc > 1 ? ' (1 de ' + nParc + ' no cartão)' : '') + (quando === hoje() ? '' : ' em ' + porExtensoData(quando)) + paraOutra, function () {
+    S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id && !(l.prog && x.prog === l.prog); });
+    if (l.prog) S.contas = S.contas.filter(function (c) { return c.id !== l.prog; });
     guardar(); desenhar();
   });
 }
@@ -4623,15 +4697,15 @@ function linhaDivisao(c, mes) {
   const pagou = (c.outroPagou || []).includes(mes), pct = pctDe(c);
   // Na vista de quem paga o resto, a frase vira do lado dela, e o "Paguei" da linha já é dela.
   if (papelNaVista(c) === 'tudo' && vagaDoOutro(c)) {
-    return '<span class="divisao">Dividida: ' + esc(nomeDaVaga(c.vaga) || 'Você') + ' ' + dinheiro(c.centavos) + ' · ' +
-      esc(nomeOutro(c)) + ' ' + dinheiro(c.total - c.centavos) + '</span>';
+    return valorInteiro('<span class="divisao">Dividida: ' + esc(nomeDaVaga(c.vaga) || 'Você') + ' ' + dinheiro(c.centavos) + ' · ' +
+      esc(nomeOutro(c)) + ' ' + dinheiro(c.total - c.centavos) + '</span>');
   }
   if (papelNaVista(c) === 'outro') {
-    return '<span class="divisao">Sua ' + (pct === 50 ? 'metade' : 'parte (' + (100 - pct) + '%)') + ' de ' + dinheiro(c.total) + ' · ' +
-      esc(nomeDaVaga(c.vaga) || 'A outra pessoa') + ' paga ' + dinheiro(c.centavos) + '</span>';
+    return valorInteiro('<span class="divisao">Sua ' + (pct === 50 ? 'metade' : 'parte (' + (100 - pct) + '%)') + ' de ' + dinheiro(c.total) + ' · ' +
+      esc(nomeDaVaga(c.vaga) || 'A outra pessoa') + ' paga ' + dinheiro(c.centavos) + '</span>');
   }
-  return '<span class="divisao">Sua ' + (pct === 50 ? 'metade' : 'parte (' + pct + '%)') +
-    ' de ' + dinheiro(c.total) + ' · ' + esc(nomeOutro(c)) + ' paga ' + dinheiro(c.total - c.centavos) + '</span>' +
+  return valorInteiro('<span class="divisao">Sua ' + (pct === 50 ? 'metade' : 'parte (' + pct + '%)') +
+    ' de ' + dinheiro(c.total) + ' · ' + esc(nomeOutro(c)) + ' paga ' + dinheiro(c.total - c.centavos) + '</span>') +
     '<button class="btn pequeno fraco outro-pagou' + (pagou ? ' feito' : '') + '" data-acao="outro-pagou" data-ref="' + esc(c.id + '|' + mes) + '" aria-pressed="' + pagou + '">' +
       (pagou ? icone('certo') + esc(nomeOutro(c)) + ' pagou' : 'Marcar que ' + esc(nomeOutro(c)) + ' pagou') + '</button>';
 }
@@ -4732,10 +4806,13 @@ function removerConta(ref) {
 function editarConta(ref) {
   const c = S.contas.find(function (x) { return x.id === ref; });
   if (!c) return;
+  if (ehEntrada(c)) return editarEntrada(c);   // v82
+  if (c.cartao) return editarParcelado(c);
   abrirForm('Editar conta fixa',
     campoTexto('c-nome', 'Qual conta', 'maxlength="40"') +
     campoValor('c-valor', 'Quanto é a conta inteira') +
     '<label class="campo"><span class="rotulo">Vence todo dia</span><input type="number" id="c-dia" min="1" max="31"></label>' +
+    camposRepete(c) +
     camposDivisao(c) +
     campoDono('c-dono', c.vaga || minhaVaga()) +
     botaoAgenda(linkAgendaConta(c)) +
@@ -4751,6 +4828,7 @@ function editarConta(ref) {
       if (!atual) { fecharFolhas(); desenhar(); return; }
       const antes = JSON.stringify(S);
       atual.nome = nome; atual.dia = dia; atual.vaga = lerDono('c-dono', atual.vaga);
+      aplicarRepete(atual, lerRepete());   // v82: a conta já sincronizada continua indo como era; o novo fica aqui
       aplicarDivisao(atual, div);
       guardar(); fecharFolhas(); desenhar();
       oferecerDesfazer('Conta corrigida', reporDe(antes));
@@ -4758,6 +4836,7 @@ function editarConta(ref) {
   document.getElementById('c-nome').value = c.nome;
   document.getElementById('c-valor').value = ((eDividida(c) ? c.total : c.centavos) / 100).toFixed(2);
   document.getElementById('c-dia').value = c.dia;
+  ligarRepete();
   ligarDivisao(c);
 }
 
@@ -4825,6 +4904,8 @@ function novaConta() {
     campoValor('c-valor', 'Quanto é a conta inteira') +
     '<label class="campo"><span class="rotulo">Vence todo dia</span>' +
     '<input type="number" id="c-dia" min="1" max="31" value="5"></label>' +
+    camposRepete(null) +
+    '<p class="frase c-para-entrada">É dinheiro que você recebe (salário, vale)? <button type="button" class="link-aviso" data-acao="nova-entrada">Cadastrar uma entrada</button></p>' +
     camposDivisao(null) +
     campoDono('c-dono', donoPadrao()),
     function () {
@@ -4837,10 +4918,17 @@ function novaConta() {
       const mes = mesDe(hoje());
       const nova = { id: id(), nome: nome, centavos: div.centavos, dia: dia, ativa: true, pagos: {}, vaga: lerDono('c-dono'),
         desde: dia >= diaDe(hoje()) ? mes : mesSeguinte(mes) };
+      // v82 (L2.1): a repetição. Conta que nasce com algo que o banco ainda não guarda (outro ritmo, parcelas,
+      // fim) fica SÓ NESTE APARELHO: se fosse, um celular na v81 a contaria todo mês, para sempre.
+      const rep = lerRepete();
+      aplicarRepete(nova, rep);
+      if (rep.novos) nova.aparelho = true;
+      // A parcela deste mês já paga antes de cadastrar continua valendo a regra de cima (dia passou = mês que vem).
       aplicarDivisao(nova, div);
       S.contas.push(nova);
       guardar(); fecharFolhas(); desenhar();
     });
+  ligarRepete();
   ligarDivisao(null);
 }
 
@@ -4913,7 +5001,7 @@ function pagarConta(alvo) {
   const vagaB = perguntaParte ? vagaDoOutro(c) : null;
   abrirForm('Paguei ' + c.nome + (mesAtrasado ? ' de ' + nomeDoMes(mesAtrasado) : ''),
     campoValor('p-valor', eDividida(c) ? 'Quanto saiu do seu bolso' : 'Quanto saiu') +
-    '<p class="frase">Deixe como está se foi ' + dinheiro(c.centavos) + '.' +
+    '<p class="frase">Deixe como está se foi ' + dinheiro(centavosDe(c)) + '.' +
       (eDividida(c) ? ' É a sua parte: a conta inteira é ' + dinheiro(c.total) + '.' : '') + '</p>' +
     (perguntaParte
       ? '<label class="campo-marcar"><input type="checkbox" id="p-parte-outro" checked>' +
@@ -4926,7 +5014,7 @@ function pagarConta(alvo) {
       const c = S.contas.find(function (x) { return x.id === ref; });
       if (!c) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa conta foi apagada.', null); }
       if (donoPagou(c, mesP)) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa conta já estava paga.', null); }
-      const centavos = lerValor('p-valor') || c.centavos;
+      const centavos = lerValor('p-valor') || centavosDe(c);
       const mes = mesP;
       const caixa = document.getElementById('p-parte-outro');
       const comParte = !!(caixa && caixa.checked) && eDividida(c) && !outroJaPagou(c, mes);
@@ -4958,7 +5046,7 @@ function pagarConta(alvo) {
       });
     });
   // o campo abre com o valor habitual, para "Paguei" ser mesmo um toque
-  document.getElementById('p-valor').value = (c.centavos / 100).toFixed(2);
+  document.getElementById('p-valor').value = (centavosDe(c) / 100).toFixed(2);
 }
 
 /** Já foi resolvida fora do app, ou não era devida: some sem mexer no dinheiro. */
@@ -4985,7 +5073,7 @@ function despagar(alvo) {
   S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== guardado.lanc && !(junto && x.id === junto.id); });
   if (junto) c.outroPagou = c.outroPagou.filter(function (m) { return m !== mes; });
   guardar(); desenhar();
-  oferecerDesfazer(c.nome + ' voltou a por pagar' + (junto ? ', com a parte de ' + nomeOutro(c) : marcada ? '. A parte de ' + nomeOutro(c) + ' continua paga' : ''), function () {
+  oferecerDesfazer(c.nome + (ehEntrada(c) ? ' voltou para "Vai entrar"' : ' voltou a por pagar') + (junto ? ', com a parte de ' + nomeOutro(c) : marcada ? '. A parte de ' + nomeOutro(c) + ' continua paga' : ''), function () {
     // ⚠️ O lançamento volta junto. Só o "pago" voltando, a conta aparecia paga com o
     // dinheiro de fora do livro, e a sincronização desfazia o pagamento logo a seguir.
     [linha, junto].forEach(function (l) { if (l && !S.lancamentos.some(function (x) { return x.id === l.id; })) S.lancamentos.push(l); });
@@ -5054,7 +5142,7 @@ function csvDosLancamentos() {
    pagos; a mesma proteção contra fórmula (celulaCsv). Só os dados deste aparelho, como a outra planilha. */
 function csvDasContas() {
   const linhas = ['conta;vence no dia;valor;dividida com;valor inteiro;ativa;meses pagos;de quem'];
-  for (const c of S.contas.slice().sort(function (a, b) { return (a.dia || 0) - (b.dia || 0); })) {
+  for (const c of S.contas.filter(function (x) { return !ehEntrada(x) && !x.cartao; }).sort(function (a, b) { return (a.dia || 0) - (b.dia || 0); })) {
     const pagos = Object.keys(c.pagos || {}).sort().map(function (m) { const x = c.pagos[m] || {}; return m + (x.centavos ? ' ' + (x.centavos / 100).toFixed(2).replace('.', ',') : ''); }).join(' | ');
     linhas.push([c.nome || '', c.dia || '', ((c.centavos || 0) / 100).toFixed(2).replace('.', ','),
       c.com || '', c.total ? (c.total / 100).toFixed(2).replace('.', ',') : '',
@@ -5159,6 +5247,20 @@ document.getElementById('lancar-tipo').addEventListener('click', function (ev) {
   }
   pintarValor();
 });
+// v82: "Pago com" e as parcelas do cartão
+document.getElementById('chips-onde').addEventListener('click', function (ev) {
+  const b = ev.target.closest('[data-onde]');
+  if (!b) return;
+  ondeFolha = b.dataset.onde;
+  if (!carteiraAqui(ondeFolha) || carteiraAqui(ondeFolha).tipo !== 'cartao') parcelasFolha = 1;
+  pintarOnde(emEdicao ? S.lancamentos.find(function (x) { return x.id === emEdicao; }) : null);
+});
+document.getElementById('chips-parcelas').addEventListener('click', function (ev) {
+  const b = ev.target.closest('[data-parcelas]');
+  if (!b) return;
+  parcelasFolha = Number(b.dataset.parcelas) || 1;
+  pintarOnde(null);
+});
 document.getElementById('chips-natureza').addEventListener('click', function (ev) {
   const b = ev.target.closest('[data-natureza]');
   if (!b) return;
@@ -5262,12 +5364,888 @@ document.getElementById('teclado').addEventListener('click', function (ev) {
   window.addEventListener('scroll', fecharLupa, { passive: true, capture: true });
 })();
 
+/* ══ v82 · LOTE 2, ETAPA A: "o dinheiro que se repete e onde ele mora" (05/12) ═══════════════════════════════
+   L2.1 programados (no topo do arquivo, junto de contaValeNoMes) · L2.2 sugestão de repetição · L2.3 carteiras com
+   saldo e transferência · L2.4 cartão e fatura · L2.5 "Sua semana" e "Seu mês".
+   Regras de dinheiro (financas-da-casa): entrada programada nunca soma no Sobrou antes de chegar; transferência não
+   é gasto (fora do Saiu e do limite do dia); fatura não conta duas vezes (a compra já contou no dia dela); um
+   número, uma fonte (o cartão "Seu mês" lê as mesmas funções do Painel).
+   ETAPA A = NADA NOVO VAI AO BANCO. Carteiras, transferências, respostas e vistos moram em S.config (que nunca
+   sai do aparelho); os campos novos de conta e de lançamento, sync.js não envia e devolve ao ler. */
+var AVISO_APARELHO = 'Neste aparelho por enquanto';
+function ligadoAqui() { return !!(window.veroLigado && window.veroLigado()); }
+function avisoAparelho(texto) {
+  return ligadoAqui() ? '<p class="frase aviso-aparelho">' + AVISO_APARELHO + (texto ? ': ' + texto : '.') + '</p>' : '';
+}
+/* (o semQuebra do Painel embrulha um TEXTO; aqui: semQuebra(dinheiro(c)). Um de mesmo nome por baixo o quebrava: R$ NaN.) */
+
+// ── L2.1 · entrada programada (salário, vale, aluguel recebido) ──────────────────────────────────────────────────
+/** As datas em que a entrada cai entre `de` e `ate`. A chave do "recebido": o mês (AAAA-MM) ou, toda semana, o dia. */
+function ocorrenciasDaEntrada(c, de, ate) {
+  const out = [];
+  if (!c || c.ativa === false || de > ate) return out;
+  const fimOk = function (d) { return !ehMes(c.fim) || mesDe(d) <= c.fim; };
+  if (c.cada === 'semana' || c.cada === 'quinzena') {
+    const passo = c.cada === 'semana' ? 7 : 14;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(c.base || '')) return out;
+    let d = c.base;
+    if (d < de) d = somaDias(d, Math.ceil(diasEntre(d, de) / passo) * passo);
+    for (let i = 0; d <= ate && i < 60; i++, d = somaDias(d, passo)) if (fimOk(d)) out.push({ chave: d, data: d });
+    return out;
+  }
+  for (let m = mesDe(de); m <= mesDe(ate); m = mesSeguinte(m)) {
+    if (ehMes(c.desde) && m < c.desde) continue;
+    if (!caiNoMes(c, m)) continue;
+    const d = vencimentoEm(c, m);
+    if (d >= de && d <= ate) out.push({ chave: m, data: d });
+  }
+  return out;
+}
+/** A janela do "vai entrar": do começo do período de hoje até 31 dias à frente (o salário do mês que vem aparece). */
+function janelaAReceber() { return { de: cicloDe(hoje()).de, ate: somaDias(hoje(), 31) }; }
+/** UMA função para o que vai entrar: Contas, "Seu mês" e calc() leem daqui. NUNCA entra no livre. */
+function aReceberProgramado() {
+  const j = janelaAReceber(), lista = [];
+  S.contas.forEach(function (c) {
+    if (!ehEntrada(c) || !daVista(c)) return;
+    ocorrenciasDaEntrada(c, j.de, j.ate).forEach(function (o) {
+      if (!(c.pagos && c.pagos[o.chave])) lista.push({ c: c, chave: o.chave, data: o.data, centavos: centavosDe(c) });
+    });
+  });
+  return lista.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+}
+function receberEntrada(alvo) {
+  const p = String(alvo).split('|'), c0 = S.contas.find(function (x) { return x.id === p[0]; });
+  if (!c0 || !p[1]) return;
+  const chave = p[1];
+  abrirForm('Recebi ' + c0.nome,
+    campoValor('r-valor', 'Quanto entrou') +
+    '<p class="frase">Deixe como está se foi ' + dinheiro(centavosDe(c0)) + '. Só agora ele entra no que sobrou.</p>',
+    function () {
+      const c = S.contas.find(function (x) { return x.id === p[0]; });
+      if (!c) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa entrada foi apagada.', null); }
+      if (c.pagos && c.pagos[chave]) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa entrada já estava marcada.', null); }
+      const centavos = lerValor('r-valor') || centavosDe(c);
+      const l = { id: id(), tipo: 'entrada', centavos: centavos, data: hoje(), nota: c.nome, categoria: c.categoria || '',
+        conta: c.id, emprestimo: null, origem: 'mes:' + chave, em: Date.now(), vaga: c.vaga };
+      S.lancamentos.push(l);
+      marcarPago(c.id, chave, { data: hoje(), centavos: centavos, lanc: l.id });
+      guardar(); fecharFolhas(); desenhar();
+      oferecerDesfazer('Entrou ' + dinheiro(centavos), function () {
+        marcarPago(c.id, chave, null);
+        S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
+        guardar(); desenhar();
+      });
+    }, 'Recebi');
+  document.getElementById('r-valor').value = (centavosDe(c0) / 100).toFixed(2);
+}
+
+/** Débito automático: o "Paguei" de um toque, com o valor esperado, e Desfazer. */
+function pagarDebito(alvo) {
+  const ref = String(alvo).split('|')[0], mesAtrasado = String(alvo).split('|')[1] || null;
+  const c = S.contas.find(function (x) { return x.id === ref; });
+  if (!c) return;
+  if (eDividida(c)) return pagarConta(alvo);
+  const mes = mesAtrasado || mesDe(hoje());
+  if (donoPagou(c, mes)) return oferecerDesfazer('Essa conta já estava paga.', null);
+  const centavos = centavosDe(c);
+  const l = { id: id(), tipo: 'saida', centavos: centavos, data: hoje(), nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: c.vaga };
+  if (mesAtrasado) l.origem = 'mes:' + mesAtrasado;
+  S.lancamentos.push(l);
+  marcarPago(ref, mes, { data: hoje(), centavos: centavos, lanc: l.id });
+  guardar(); desenhar();
+  oferecerDesfazer(c.nome + ' pago no débito automático (' + dinheiro(centavos) + ')', function () {
+    marcarPago(ref, mes, null);
+    S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
+    guardar(); desenhar();
+  });
+}
+
+/** O jeito que a conta se repete, em palavras (vai na linha da conta). */
+function textoDoRepete(c, mes) {
+  if (c.cartao) return 'No cartão';
+  const k = mes ? numeroDaParcela(c, mes) : 0;
+  if (c.parcelas > 0) return k > 0 && k <= c.parcelas ? 'Parcela ' + k + ' de ' + c.parcelas : c.parcelas + ' parcelas';
+  if (c.cada === 'ano') return 'Todo ano';
+  if (c.cada === 'meses') return 'A cada ' + (Number(c.n) || 2) + ' meses';
+  if (c.cada === 'semana') return 'Toda semana';
+  if (c.cada === 'quinzena') return 'A cada 2 semanas';
+  return '';
+}
+/** O que vai à frente da data na linha: "Parcela 3 de 10 · ", "Débito automático · ", "Neste aparelho por enquanto · ". */
+function prefixoDoRepete(c, mes) {
+  const t = [textoDoRepete(c, mes), c.debito ? 'Débito automático' : '', c.estimado ? 'Valor médio' : ''].filter(Boolean);
+  return t.length ? esc(t.join(' · ')) + ' · ' : '';
+}
+function marcaAparelho(c) { return c.aparelho && ligadoAqui() ? '<span class="aviso-aparelho-mini">' + AVISO_APARELHO + '</span>' : ''; }
+
+/** Próxima ocorrência de uma conta que não cai neste mês (IPVA de março, a 1.ª parcela do mês que vem). */
+function proximoMesDa(c, aPartir) {
+  for (let m = aPartir, i = 0; i < 25; i++, m = mesSeguinte(m)) {
+    if (ehMes(c.desde) && m < c.desde) continue;
+    if (ehMes(c.fim) && m > c.fim) return '';
+    if (c.parcelas > 0 && ehMes(c.p1) && mesesEntre(c.p1, m) >= c.parcelas) return '';
+    if (caiNoMes(c, m)) return m;
+  }
+  return '';
+}
+
+// ── L2.3 · carteiras com saldo e transferência (só neste aparelho) ──────────────────────────────────────────────
+var TIPO_CARTEIRA = { dinheiro: 'Dinheiro', banco: 'Banco', cartao: 'Cartão de crédito' };
+function carteirasAqui() { return Array.isArray(S.config.carteirasAqui) ? S.config.carteirasAqui : []; }
+function transferencias() { return Array.isArray(S.config.transferencias) ? S.config.transferencias : []; }
+function carteiraAqui(i) { return carteirasAqui().find(function (k) { return k.id === i; }) || null; }
+function cartoesAqui() { return carteirasAqui().filter(function (k) { return k.tipo === 'cartao'; }); }
+/** A carteira de quem não escolheu: a primeira que não é cartão (o "dia a dia"). */
+function principalAqui() { return carteirasAqui().find(function (k) { return k.tipo !== 'cartao'; }) || null; }
+/** Com conta, a carteira deste aparelho é de quem está aqui: o que a outra pessoa lançou não mora nela. */
+function ehDaPessoa(l) { return !haContas() || (l.vaga || minhaVaga()) === minhaVaga(); }
+function carteiraDoLanc(l) {
+  if (l.cart && carteiraAqui(l.cart)) return l.cart;
+  if (!ehDaPessoa(l)) return null;
+  const p = principalAqui();
+  return p ? p.id : null;
+}
+/** Saldo = o que tinha ao criar + o que entrou − o que saiu desde então ± transferências. Cartão: negativo = o que deve.
+    Só lê lançamentos e transferências: nenhum número próprio, nenhuma soma no Sobrou. */
+function saldoDaCarteira(k) {
+  let s = k.saldo || 0;
+  const desde = k.desde || '0000-00-00';
+  S.lancamentos.forEach(function (l) {
+    if (carteiraDoLanc(l) !== k.id) return;
+    if (!l.cart && l.data < desde) return;   // o histórico de antes da carteira já está no saldo que a pessoa disse
+    s += l.tipo === 'entrada' ? l.centavos : -l.centavos;
+  });
+  transferencias().forEach(function (t) {
+    if (t.para === k.id) s += t.centavos;
+    if (t.de === k.id) s -= t.centavos;
+  });
+  return s;
+}
+function guardarAqui(chave, lista) { S.config[chave] = lista; guardar(); }
+/** Desfazer do que mora em S.config (o Desfazer comum só volta lançamentos, contas e empréstimos). */
+function comDesfazerAqui(texto, acao) {
+  const antes = JSON.stringify({ k: carteirasAqui(), t: transferencias(), n: S.config.repeteNao || [] });
+  const repor = reporDe(JSON.stringify(S));
+  acao();
+  fecharFolhas(); desenhar();
+  oferecerDesfazer(texto, function () {
+    const a = JSON.parse(antes);
+    S.config.carteirasAqui = a.k; S.config.transferencias = a.t; S.config.repeteNao = a.n;
+    repor();
+  });
+}
+
+function camposCarteira(k) {
+  const tipo = k ? k.tipo : 'banco';
+  return campoTexto('k-nome', 'Nome', 'maxlength="28" placeholder="Nubank, Carteira, Cartão Visa"') +
+    '<div class="campo"><span class="rotulo">Tipo</span><div class="chips" id="k-tipos">' +
+      Object.keys(TIPO_CARTEIRA).map(function (t) {
+        return '<button type="button" class="ficha-op' + (t === tipo ? ' activo' : '') + '" data-acao="k-tipo" data-ref="' + t + '" aria-pressed="' + (t === tipo) + '">' + TIPO_CARTEIRA[t] + '</button>';
+      }).join('') + '</div><input type="hidden" id="k-tipo" value="' + tipo + '"></div>' +
+    '<div id="k-comum"' + (tipo === 'cartao' ? ' hidden' : '') + '>' + campoValor('k-saldo', 'Quanto tem nela hoje (se quiser)') + '</div>' +
+    '<div id="k-cartao"' + (tipo === 'cartao' ? '' : ' hidden') + '>' +
+      campoValor('k-deve', 'Quanto já deve neste cartão (se quiser)') +
+      '<label class="campo"><span class="rotulo">A fatura fecha todo dia</span><input type="number" id="k-fecha" min="1" max="31" inputmode="numeric"></label>' +
+      '<label class="campo"><span class="rotulo">E vence todo dia</span><input type="number" id="k-vence" min="1" max="31" inputmode="numeric"></label>' +
+    '</div>' + avisoAparelho('as outras pessoas da casa e seus outros aparelhos ainda não veem as carteiras daqui');
+}
+function tipoDaFolhaCarteira(t) {
+  const campo = document.getElementById('k-tipo');
+  if (!campo || !TIPO_CARTEIRA[t]) return;
+  campo.value = t;
+  document.querySelectorAll('#k-tipos .ficha-op').forEach(function (b) { const on = b.dataset.ref === t; b.classList.toggle('activo', on); b.setAttribute('aria-pressed', String(on)); });
+  document.getElementById('k-comum').hidden = t === 'cartao';
+  document.getElementById('k-cartao').hidden = t !== 'cartao';
+}
+function lerCarteira() {
+  const nome = document.getElementById('k-nome').value.trim().slice(0, 28), tipo = document.getElementById('k-tipo').value;
+  if (!nome) return { erro: 'Falta o nome da carteira.' };
+  const k = { nome: nome, tipo: TIPO_CARTEIRA[tipo] ? tipo : 'banco' };
+  if (k.tipo === 'cartao') {
+    k.fecha = Math.min(31, Math.max(1, Number(document.getElementById('k-fecha').value) || 0));
+    k.vence = Math.min(31, Math.max(1, Number(document.getElementById('k-vence').value) || 0));
+    if (!Number(document.getElementById('k-fecha').value) || !Number(document.getElementById('k-vence').value)) return { erro: 'Falta o dia em que a fatura fecha e o dia em que vence.' };
+    k.saldo = -lerValor('k-deve');
+  } else k.saldo = lerValor('k-saldo');
+  return k;
+}
+function novaCarteiraAqui() {
+  abrirForm('Nova carteira', camposCarteira(null), function () {
+    const k = lerCarteira();
+    if (k.erro) return oferecerDesfazer(k.erro, null);
+    if (carteirasAqui().some(function (x) { return x.nome.toLowerCase() === k.nome.toLowerCase(); })) return oferecerDesfazer('Já existe uma carteira com esse nome.', null);
+    k.id = 'k' + id(); k.desde = hoje();
+    comDesfazerAqui('Carteira criada', function () { guardarAqui('carteirasAqui', carteirasAqui().concat([k])); });
+  }, 'Criar carteira');
+}
+function editarCarteiraAqui(ref) {
+  const k0 = carteiraAqui(ref);
+  if (!k0) return;
+  abrirForm('Editar carteira', camposCarteira(k0) +
+    botaoApagar('apagar-carteira-aqui', k0.id, 'Apagar esta carteira'), function () {
+    const k = lerCarteira();
+    if (k.erro) return oferecerDesfazer(k.erro, null);
+    comDesfazerAqui('Carteira corrigida', function () {
+      guardarAqui('carteirasAqui', carteirasAqui().map(function (x) { return x.id === ref ? Object.assign({}, x, k) : x; }));
+    });
+  });
+  document.getElementById('k-nome').value = k0.nome;
+  if (k0.tipo === 'cartao') {
+    document.getElementById('k-fecha').value = k0.fecha || '';
+    document.getElementById('k-vence').value = k0.vence || '';
+    if (k0.saldo) document.getElementById('k-deve').value = (-k0.saldo / 100).toFixed(2);
+  } else if (k0.saldo) document.getElementById('k-saldo').value = (k0.saldo / 100).toFixed(2);
+}
+/** Apagar a carteira não apaga dinheiro nenhum: os lançamentos voltam para a carteira do dia a dia. */
+function apagarCarteiraAqui(ref) {
+  comDesfazerAqui('Carteira apagada. Os lançamentos continuam no app.', function () {
+    guardarAqui('carteirasAqui', carteirasAqui().filter(function (x) { return x.id !== ref; }));
+  });
+}
+function opcoesCarteirasAqui(atual, filtro) {
+  return carteirasAqui().filter(filtro || function () { return true; }).map(function (k) {
+    return '<option value="' + esc(k.id) + '"' + (k.id === atual ? ' selected' : '') + '>' + esc(k.nome) + '</option>';
+  }).join('');
+}
+/** Transferir não é gastar: não é lançamento, não entra no Saiu nem no limite do dia. Só muda os saldos. */
+function transferir(deId, paraId, centavos, nota) {
+  const t = { id: 't' + id(), de: deId || '', para: paraId || '', centavos: centavos, data: hoje(), nota: nota || '', em: Date.now() };
+  guardarAqui('transferencias', transferencias().concat([t]));
+  return t;
+}
+function abrirTransferir() {
+  const ks = carteirasAqui();
+  if (ks.length < 2) return oferecerDesfazer('Crie duas carteiras para transferir entre elas.', null);
+  const p = principalAqui() || ks[0];
+  abrirForm('Transferir',
+    '<label class="campo"><span class="rotulo">De</span><select id="t-de">' + opcoesCarteirasAqui(p.id) + '</select></label>' +
+    '<label class="campo"><span class="rotulo">Para</span><select id="t-para">' + opcoesCarteirasAqui((ks.find(function (k) { return k.id !== p.id; }) || {}).id) + '</select></label>' +
+    campoValor('t-valor', 'Quanto') +
+    '<p class="frase">Transferir não é gastar: não entra no Saiu nem no limite do dia.</p>',
+    function () {
+      const de = document.getElementById('t-de').value, para = document.getElementById('t-para').value, c = lerValor('t-valor');
+      if (!c) return oferecerDesfazer('Falta o valor.', null);
+      if (de === para) return oferecerDesfazer('Escolha duas carteiras diferentes.', null);
+      comDesfazerAqui('Transferido ' + dinheiro(c), function () { transferir(de, para, c); });
+    }, 'Transferir');
+}
+
+// ── L2.4 · cartão e fatura ──────────────────────────────────────────────────────────────────────────────────────
+function diaNoMes(mes, d) { return mes + '-' + p2(Math.min(Math.max(1, Number(d) || 1), diasNoMes(mes))); }
+/** Fecha no dia F: a compra feita ATÉ o dia F entra na fatura que fecha nele. */
+function ultimoFechamento(k, ref) { const m = mesDe(ref), f = diaNoMes(m, k.fecha); return f <= ref ? f : diaNoMes(mesSomado(m, -1), k.fecha); }
+function vencimentoDaFatura(k, fech) { const m = mesDe(fech); return Number(k.vence) > Number(k.fecha) ? diaNoMes(m, k.vence) : diaNoMes(mesSeguinte(m), k.vence); }
+/** A fatura do cartão. "Fechada" = tudo comprado até o último fechamento menos o que já foi pago (o mais antigo
+    primeiro); "aberta" = o que entra na próxima. Nada disto soma no Sobrou: cada compra já contou no dia dela. */
+function faturaDoCartao(k) {
+  const h = hoje(), ult = ultimoFechamento(k, h), prox = diaNoMes(mesSeguinte(mesDe(ult)), k.fecha);
+  let antes = -(k.saldo || 0), depois = 0, pago = 0;
+  S.lancamentos.forEach(function (l) {
+    if (l.cart !== k.id) return;
+    const v = l.tipo === 'saida' ? l.centavos : -l.centavos;
+    if (l.data <= ult) antes += v; else depois += v;
+  });
+  transferencias().forEach(function (t) { if (t.para === k.id) pago += t.centavos; if (t.de === k.id) pago -= t.centavos; });
+  const fechada = Math.max(0, antes - pago), aberta = Math.max(0, depois - Math.max(0, pago - antes));
+  return { fechou: ult, vence: vencimentoDaFatura(k, ult), fechada: fechada, fecha: prox, venceAberta: vencimentoDaFatura(k, prox), aberta: aberta };
+}
+function pagarFatura(ref) {
+  const k = carteiraAqui(ref);
+  if (!k) return;
+  const f = faturaDoCartao(k), origens = carteirasAqui().filter(function (x) { return x.tipo !== 'cartao'; });
+  abrirForm('Pagar a fatura de ' + k.nome,
+    campoValor('f-valor', 'Quanto vai pagar') +
+    (origens.length ? '<label class="campo"><span class="rotulo">Sai de</span><select id="f-de">' + opcoesCarteirasAqui((principalAqui() || {}).id, function (x) { return x.tipo !== 'cartao'; }) + '</select></label>' : '') +
+    '<p class="frase">As compras já contaram no Saiu quando você comprou. Pagar a fatura não sai de novo do que sobrou.</p>',
+    function () {
+      const c = lerValor('f-valor');
+      if (!c) return oferecerDesfazer('Falta o valor.', null);
+      const de = document.getElementById('f-de') ? document.getElementById('f-de').value : '';
+      comDesfazerAqui('Fatura paga: ' + dinheiro(c), function () { transferir(de, k.id, c, 'Fatura ' + k.nome); });
+    }, 'Paguei a fatura');
+  document.getElementById('f-valor').value = ((f.fechada || f.aberta) / 100).toFixed(2);
+}
+function dataMaisMeses(data, k) { const m = mesSomado(mesDe(data), k); return diaNoMes(m, diaDe(data)); }
+/** A compra parcelada no cartão: a 1.ª parcela é lançada na hora; as outras viram lançamento no dia delas
+    (o mesmo dia do mês da compra), e cada uma cai na sua fatura. "R$ 1.000 em 10x conta R$ 100 por mês." */
+function comprarParcelado(l, n) {
+  const total = l.centavos, base = Math.floor(total / n), primeira = total - base * (n - 1);
+  const c = { id: id(), tipo: 'saida', nome: (l.nota || l.categoria || 'Compra no cartão').slice(0, 40), centavos: base, dia: diaDe(l.data), ativa: true,
+    pagos: {}, vaga: l.vaga, desde: mesDe(l.data), p1: mesDe(l.data), parcelas: n, cartao: l.cart, compra: l.data, total0: total, lancados: [1],
+    categoria: l.categoria || '', natureza: l.natureza || '', aparelho: true };
+  l.centavos = primeira; l.prog = c.id; l.parc = 1; l.nota = c.nome + ' (1 de ' + n + ')';
+  S.contas.push(c);
+  postarParcelas();
+  return c;
+}
+function postarParcelas() {
+  const h = hoje();
+  let mudou = false;
+  S.contas.forEach(function (c) {
+    if (!c.cartao || !(c.parcelas > 1) || !/^\d{4}-\d{2}-\d{2}$/.test(c.compra || '')) return;
+    if (!Array.isArray(c.lancados)) c.lancados = [1];
+    for (let k = 2; k <= c.parcelas; k++) {
+      if (c.lancados.indexOf(k) >= 0) continue;
+      const d = dataMaisMeses(c.compra, k - 1);
+      if (d > h) break;
+      S.lancamentos.push({ id: id(), tipo: 'saida', centavos: c.centavos, data: d, nota: c.nome + ' (' + k + ' de ' + c.parcelas + ')',
+        categoria: c.categoria || '', natureza: c.natureza || '', ocasiao: '', conta: null, emprestimo: null, em: Date.now(), vaga: c.vaga,
+        cart: c.cartao, prog: c.id, parc: k });
+      c.lancados.push(k);
+      mudou = true;
+    }
+  });
+  if (mudou) guardar();
+  return mudou;
+}
+/** A parcela mais nova já lançada ("3 de 10") e se a compra ainda tem o que mostrar. */
+function andamentoParcelado(c) {
+  const feitas = (c.lancados || [1]).reduce(function (a, k) { return Math.max(a, k); }, 0);
+  const ultima = dataMaisMeses(c.compra, c.parcelas - 1);
+  return { feitas: feitas, falta: Math.max(0, c.parcelas - feitas), proxima: feitas < c.parcelas ? dataMaisMeses(c.compra, feitas) : '', ultima: ultima,
+    mostra: feitas < c.parcelas || mesDe(ultima) >= mesDe(hoje()) };
+}
+/** Correção 05-06/12: quantas parcelas ainda vêm depois desta (as que postarParcelas ainda vai lançar e as já lançadas
+    com número maior). 0 = não é parcela, a compra já parou ou esta é a última: apaga como sempre, sem perguntar. */
+function proximasDaParcela(l) {
+  if (!l || !l.prog) return 0;
+  const c = S.contas.find(function (x) { return x.id === l.prog; });
+  if (!c || !c.cartao || !(c.parcelas > 1)) return 0;
+  const k = l.parc || 1, feitas = (c.lancados || [1]).reduce(function (a, x) { return Math.max(a, x); }, 0);
+  const jaLancadas = S.lancamentos.filter(function (x) { return x.prog === c.id && (x.parc || 1) > k; }).length;
+  return Math.max(0, c.parcelas - Math.max(feitas, k)) + jaLancadas;
+}
+/** "Só esta parcela": a linha sai e as próximas continuam. "Esta e as próximas": a linha e as de número maior saem,
+    e a compra para de lançar (a programação sai, como em "Parar de lançar as próximas"). As que já passaram ficam. */
+function apagarParcela(eProximas) {
+  const l = S.lancamentos.find(function (x) { return x.id === emEdicao; });
+  if (!l) { fecharFolhas(); desenhar(); return; }
+  const antes = JSON.stringify(S);
+  if (eProximas && l.prog) {
+    const prog = l.prog, k = l.parc || 1;
+    S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id && !(x.prog === prog && (x.parc || 1) > k); });
+    S.contas = S.contas.filter(function (c) { return c.id !== prog; });
+    guardar();
+  } else removerLancamento(l.id);
+  fecharFolhas();
+  desenhar();
+  oferecerDesfazer(eProximas ? 'Parcela apagada. As próximas não vão entrar.' : 'Parcela apagada. As próximas continuam.', reporDe(antes));
+}
+function apagarParcelado(ref) {
+  comDesfazer('Parcelamento apagado. As parcelas já lançadas continuam no app.', function () {
+    S.contas = S.contas.filter(function (c) { return c.id !== ref; });
+    guardar();
+  });
+}
+function editarParcelado(c) {
+  const a = andamentoParcelado(c), k = carteiraAqui(c.cartao);
+  abrirForm(c.nome,
+    '<p class="frase">' + esc((k ? k.nome + ' · ' : '') + c.parcelas + ' parcelas de ') + semQuebra(dinheiro(c.centavos)) + '. Compra de ' + porExtensoData(c.compra) + '.</p>' +
+    '<p class="frase">Lançadas: ' + a.feitas + ' de ' + c.parcelas + (a.proxima ? '. A próxima entra em ' + porExtensoData(a.proxima) + '.' : '.') + '</p>' +
+    avisoAparelho('as parcelas futuras só são lançadas aqui') +
+    botaoApagar('apagar-parcelado', c.id, 'Parar de lançar as próximas'), null);
+}
+
+// ── L2.2 · o app sugere a repetição ─────────────────────────────────────────────────────────────────────────────
+/* [INCERTO, do plano] 3 meses seguidos, valor ± 15%, dia ± 3. Uma vez por mês e UM lançamento por mês: o mercado
+   da semana (4 por mês) não vira conta. "Não" guarda a chave em S.config.repeteNao e não volta a perguntar. */
+var REPETE_MESES = 3, REPETE_VALOR = 0.15, REPETE_DIA = 3;
+function chaveDoGasto(l) {
+  const n = sinNorm(l.nota).trim().replace(/\s+/g, ' ');
+  return n ? 'n:' + n : l.categoria ? 'c:' + sinNorm(l.categoria) : '';
+}
+function mediana(v) { const s = v.slice().sort(function (a, b) { return a - b; }); return s[Math.floor(s.length / 2)]; }
+function sugestoesDeRepeticao() {
+  const nao = S.config.repeteNao || [], mesH = mesDe(hoje()), porChave = {};
+  const nomes = S.contas.map(function (c) { return sinNorm(c.nome).trim(); });
+  const desde = mesSomado(mesH, -REPETE_MESES) + '-01';
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo !== 'saida' || l.conta || l.emprestimo || l.origem || l.prog || l.data < desde || emprestimoDeOrigem(l)) return;
+    const k = chaveDoGasto(l), m = mesDe(l.data);
+    if (!k) return;
+    porChave[k] = porChave[k] || {};
+    (porChave[k][m] = porChave[k][m] || []).push(l);
+  });
+  const out = [];
+  Object.keys(porChave).forEach(function (k) {
+    if (nao.indexOf(k) >= 0) return;
+    const pm = porChave[k];
+    if (pm[mesH] && pm[mesH].length > 1) return;   // duas vezes neste mês: não é do mês
+    [0, 1].some(function (atras) {
+      const meses = [];
+      for (let i = REPETE_MESES - 1; i >= 0; i--) meses.push(mesSomado(mesH, -i - atras));
+      if (!meses.every(function (m) { return pm[m] && pm[m].length === 1; })) return false;
+      const ls = meses.map(function (m) { return pm[m][0]; });
+      const v = mediana(ls.map(function (l) { return l.centavos; })), d = mediana(ls.map(function (l) { return diaDe(l.data); }));
+      if (!ls.every(function (l) { return Math.abs(l.centavos - v) <= v * REPETE_VALOR && Math.abs(diaDe(l.data) - d) <= REPETE_DIA; })) return false;
+      const ult = ls[ls.length - 1], nome = String(ult.nota || '').trim() || ult.categoria || 'Gasto';
+      if (nomes.indexOf(sinNorm(nome).trim()) < 0) out.push({ chave: k, nome: nome.slice(0, 40), centavos: ult.centavos, dia: d, jaEsteMes: !!(pm[mesH] && pm[mesH].length) });
+      return true;
+    });
+  });
+  return out.sort(function (a, b) { return b.centavos - a.centavos; });
+}
+function cartaoSugestao() {
+  const s = sugestoesDeRepeticao()[0];
+  if (!s) return '';
+  return '<div class="pergunta-vero sugestao-repete" data-chave="' + esc(s.chave) + '"><p>' + esc(s.nome) + ' aparece todo mês, perto do dia ' + s.dia +
+      ', por volta de ' + semQuebra(dinheiro(s.centavos)) + '. Isto se repete todo mês. Virar conta?</p>' +
+    '<div class="pergunta-botoes"><button class="btn primario" data-acao="repete-sim" data-ref="' + esc(s.chave) + '">Sim, virar conta</button>' +
+    '<button class="btn contorno" data-acao="repete-nao" data-ref="' + esc(s.chave) + '">Não</button></div></div>';
+}
+function responderRepeticao(chave, sim) {
+  const s = sugestoesDeRepeticao().find(function (x) { return x.chave === chave; });
+  if (!s) return;
+  if (!sim) return comDesfazerAqui('Não vou perguntar de novo.', function () { S.config.repeteNao = (S.config.repeteNao || []).concat([chave]); guardar(); });
+  // O deste mês já foi lançado: a conta começa no mês que vem (senão contava duas vezes no Sobrou).
+  const mes = mesDe(hoje());
+  comDesfazer(s.nome + ' virou conta', function () {
+    S.contas.push({ id: id(), nome: s.nome, centavos: s.centavos, dia: s.dia, ativa: true, pagos: {}, vaga: donoPadrao(),
+      desde: s.jaEsteMes || s.dia < diaDe(hoje()) ? mesSeguinte(mes) : mes });
+    guardar();
+  });
+}
+
+// ── L2.5 · "Sua semana" e "Seu mês" ─────────────────────────────────────────────────────────────────────────────
+/** Qual cartão é devido agora: "Seu mês" no dia 1 (ou na primeira abertura do mês), "Sua semana" no domingo
+    depois das 18h (ou na segunda). Um por vez, e cada um aparece num dia só: depois de visto, não volta. */
+function revisaoDevida() {
+  const vista = S.config.revisaoVista || {}, h = hoje(), agora = new Date();
+  const livre = function (k) { return !vista[k] || vista[k] === h; };
+  const tem = function (P) { return lancamentosVistos().some(function (l) { return l.data >= P.de && l.data <= P.ate; }); };
+  const pm = periodoPainel('mes', -1), km = 'mes:' + mesDe(pm.de);
+  if (livre(km) && tem(pm)) return { tipo: 'mes', chave: km, P: pm, antes: periodoPainel('mes', -2), ate: somaDias(mesSeguinte(mesDe(h)) + '-01', -1) };
+  const w = agora.getDay();
+  if ((w === 0 && agora.getHours() >= 18) || w === 1) {
+    const ps = periodoPainel('semana', -1), ks = 'sem:' + ps.de;
+    if (livre(ks) && tem(ps)) return { tipo: 'semana', chave: ks, P: ps, antes: periodoPainel('semana', -2), ate: somaDias(h, 6) };
+  }
+  return null;
+}
+/** Os números do cartão, das MESMAS funções do Painel (resumoEntre e paraOndeEntre sobre periodoPainel). */
+function numerosDaRevisao(rv) {
+  const r = resumoEntre(rv.P.de, rv.P.ate), ag = paraOndeEntre(rv.P.de, rv.P.ate), an = paraOndeEntre(rv.antes.de, rv.antes.ate);
+  const antes = {};
+  an.lista.forEach(function (c) { antes[c.nome.toLowerCase()] = c.centavos; });
+  let subiu = null;
+  ag.lista.forEach(function (c) {
+    const d = c.centavos - (antes[c.nome.toLowerCase()] || 0);
+    if (d > 0 && (!subiu || d > subiu.dif)) subiu = { nome: c.nome, dif: d, agora: c.centavos, antes: antes[c.nome.toLowerCase()] || 0 };
+  });
+  return { entrou: r.entradas, saiu: r.saidas, sobrou: r.resultado, subiu: subiu, saiuCategorias: ag.total };
+}
+function oQueVem(ate) {
+  const h = hoje(), itens = [];
+  // pelas datas, não pelo período: com o período semanal, a conta do dia 12 é do "próximo" e sumia daqui
+  contasVistas().forEach(function (c) {
+    for (let m = mesDe(h); m <= mesDe(ate); m = mesSeguinte(m)) {
+      const venc = vencimentoEm(c, m);
+      if (venc >= h && venc <= ate && contaValeNoMes(c, m) && faltaDaConta(c, m) > 0) itens.push({ data: venc, texto: c.nome, centavos: faltaDaConta(c, m), sinal: '−' });
+    }
+  });
+  aReceberProgramado().forEach(function (x) { if (x.data >= h && x.data <= ate) itens.push({ data: x.data, texto: x.c.nome, centavos: x.centavos, sinal: '+' }); });
+  return itens.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+}
+function cartaoRevisao() {
+  const rv = revisaoDevida();
+  if (!rv) return '';
+  const vista = S.config.revisaoVista || (S.config.revisaoVista = {});
+  if (!vista[rv.chave]) { vista[rv.chave] = hoje(); guardar(); }
+  const x = numerosDaRevisao(rv), mes = rv.tipo === 'mes';
+  // "em relação a outubro" e "em relação à semana anterior" (antes saía "a a semana")
+  const nomeAntes = mes ? 'a ' + MESES[Number(rv.antes.de.slice(5, 7)) - 1] : 'à semana anterior';
+  const vem = oQueVem(rv.ate), mostra = vem.slice(0, 3);
+  return '<section class="bloco revisao" aria-label="' + (mes ? 'Seu mês' : 'Sua semana') + '" data-revisao="' + rv.tipo + '"' +
+      ' data-de="' + rv.P.de + '" data-ate="' + rv.P.ate + '" data-entrou="' + x.entrou + '" data-saiu="' + x.saiu + '" data-sobrou="' + x.sobrou + '">' +
+    '<div class="seu-dia-cab"><span class="rotulo">' + (mes ? 'Seu mês' : 'Sua semana') + '</span><b>' + esc(mes ? MESES[Number(rv.P.de.slice(5, 7)) - 1] : rv.P.nome) + '</b></div>' +
+    '<div class="seu-dia-trio">' +
+      '<div><span>Entrou</span><b>' + dinheiro(x.entrou) + '</b></div>' +
+      '<div><span>Saiu</span><b>' + dinheiro(x.saiu) + '</b></div>' +
+      '<div><span>Sobrou</span><b>' + comSinal(x.sobrou) + '</b></div>' +
+    '</div>' +
+    '<p class="seu-dia-sub">' + (x.subiu ? esc(x.subiu.nome) + ' subiu ' + semQuebra(dinheiro(x.subiu.dif)) + ' em relação ' + esc(nomeAntes) + '.'
+      : 'Nenhuma categoria subiu em relação ' + esc(nomeAntes) + '.') + '</p>' +
+    (mostra.length ? '<div class="rev-vem"><span class="rotulo">O que vem</span>' + mostra.map(function (it) {
+      return '<p class="rev-vem-linha"><span class="rev-vem-nome">' + esc(dataCurta(it.data) + ' · ' + it.texto) + '</span><b class="sem-quebra">' + it.sinal + ' ' + dinheiro(it.centavos) + '</b></p>';
+    }).join('') + (vem.length > 3 ? '<p class="rev-vem-mais">e mais ' + (vem.length - 3) + '</p>' : '') + '</div>' : '') +
+    '<p class="seu-dia-sub">Faltou lançar algo?</p>' +
+    '<div class="seu-dia-botoes">' +
+      '<button class="btn primario" data-acao="revisao-lancar">Lançar</button>' +
+      '<button class="btn contorno" data-acao="revisao-fechar" data-ref="' + esc(rv.chave) + '">Fechar</button>' +
+      '<button class="btn contorno" data-acao="revisao-compartilhar">Compartilhar</button>' +
+      (mes ? '<button class="btn contorno" data-acao="revisao-baixar" data-ref="' + mesDe(rv.P.de) + '">Baixar o mês</button>' : '') +
+    '</div></section>';
+}
+function textoDaRevisao() {
+  const rv = revisaoDevida() || { tipo: 'mes', P: periodoPainel('mes', -1), antes: periodoPainel('mes', -2), ate: hoje() };
+  const x = numerosDaRevisao(rv);
+  return (rv.tipo === 'mes' ? 'Meu mês (' + rv.P.nome + ')' : 'Minha semana (' + rv.P.nome + ')') + ' no Vero:\n' +
+    'Entrou ' + dinheiroReal(x.entrou) + '\nSaiu ' + dinheiroReal(x.saiu) + '\nSobrou ' + (x.sobrou < 0 ? '−' : '') + dinheiroReal(Math.abs(x.sobrou)) +
+    (x.subiu ? '\n' + x.subiu.nome + ' subiu ' + dinheiroReal(x.subiu.dif) : '');
+}
+function compartilharRevisao() {
+  const t = textoDaRevisao();
+  if (navigator.share) { navigator.share({ text: t }).catch(function () { /* a pessoa desistiu */ }); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { avisarCurto('Resumo copiado. É só colar.'); }, function () { avisarCurto(t); });
+  else avisarCurto(t);
+}
+function baixarMes(mes) {
+  const de = mes + '-01', ate = mes + '-' + p2(diasNoMes(mes));
+  const linhas = [['Data', 'Tipo', 'Valor', 'Descrição', 'Categoria']];
+  lancamentosVistos().filter(function (l) { return l.data >= de && l.data <= ate; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; }).forEach(function (l) {
+    linhas.push([l.data, l.tipo === 'entrada' ? 'Entrou' : 'Saiu', (l.centavos / 100).toFixed(2).replace('.', ','), l.nota || '', categoriaDe(l)]);
+  });
+  const cel = function (v) { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  baixar('vero-' + mes + '.csv', '﻿' + linhas.map(function (r) { return r.map(cel).join(';'); }).join('\r\n'), 'text/csv');
+}
+function fecharRevisao(chave) {
+  const vista = S.config.revisaoVista || (S.config.revisaoVista = {});
+  vista[chave] = 'fechado';
+  guardar(); desenhar();
+}
+
+// ── Contas: a coluna do lado ─────────────────────────────────────────────────────────────────────────────────────
+/* No celular, as seções novas descem uma depois da outra, antes das Metas (o invólucro não existe: display contents).
+   No computador (tela única, nada rola, regra dele de 07/11) a grade de Contas tem 3 colunas e uma só sobra (a das
+   Metas): ali as quatro dividem a coluna em abas "Metas · Vai entrar · Cartões · Adiante", cada uma com as páginas
+   "1 2 ›" de sempre. A aba começa nas Metas (o PC de antes não muda); o que a pessoa escolhe fica até sair da tela.
+   Só vira aba o que tem conteúdo: quem não cadastrou entrada, cartão nem conta de outro ritmo vê a coluna como era
+   (a caixa das Metas não encolhe). A primeira entrada nasce pelo "Nova conta" ("É dinheiro que você recebe?"). */
+var ladoContas = 'metas';
+function ladoDeContas() {
+  const temEntrada = S.contas.some(function (c) { return ehEntrada(c) && daVista(c); });
+  const partes = [['metas', 'Metas', metasHtml(), true], ['entrar', 'Entradas', secaoVaiEntrar(), temEntrada], ['cartoes', 'Cartões', secaoCartoes(), true], ['adiante', 'Adiante', secaoMaisAdiante(), true]]
+    .filter(function (p) { return p[2]; });
+  const comAba = partes.filter(function (p) { return p[3]; });
+  if (!comAba.some(function (p) { return p[0] === ladoContas; })) ladoContas = 'metas';
+  const abas = comAba.length > 1 ? '<nav class="abas filtros c-lado-abas so-pc" aria-label="Ver na coluna">' + comAba.map(function (p) {
+    return '<button class="aba' + (p[0] === ladoContas ? ' activo' : '') + '" data-acao="lado-contas" data-ref="' + p[0] + '" aria-pressed="' + (p[0] === ladoContas) + '">' + p[1] + '</button>';
+  }).join('') + '</nav>' : '';
+  const sug = cartaoSugestao();
+  return '<div class="c-lado" data-lado="' + ladoContas + '">' + abas +
+    (sug ? sug.replace('class="pergunta-vero sugestao-repete"', 'class="pergunta-vero sugestao-repete so-pc"') : '') +
+    partes[1][2] + (partes[2] ? partes.slice(2).map(function (p) { return p[2]; }).join('') : '') + partes[0][2] + '</div>';
+}
+
+// ── Contas: as seções novas ──────────────────────────────────────────────────────────────────────────────────────
+function secaoVaiEntrar() {
+  const lista = aReceberProgramado(), h = hoje(), temEntradas = S.contas.some(ehEntrada);
+  const linhas = lista.map(function (x) {
+    const dd = diasEntre(h, x.data);
+    return linhaHtml({
+      icone: 'entrou', cor: 'casa',
+      titulo: tituloEditavel('editar-conta', x.c.id, esc(x.c.nome)),
+      sub: prefixoDoRepete(x.c, x.chave.length === 7 ? x.chave : '') + (dd < 0 ? 'Era para ' + porExtensoData(x.data) : dd === 0 ? 'Hoje' : dd === 1 ? 'Amanhã' : porExtensoData(x.data) + ' · em ' + quantosDias(dd)),
+      extra: marcaAparelho(x.c),
+      acaoDireita: botao('receber', x.c.id + '|' + x.chave, 'Recebi'),
+      centavos: x.centavos, prefixo: '+ ',
+      classes: 'conta-linha entrada-prog'
+    });
+  }).join('');
+  return '<section class="bloco c-entrar" data-paginar=".lista-pag" data-chave="entrar"><h2 class="secao"><span class="rotulo">Vai entrar</span>' +
+      '<button class="btn pequeno" data-acao="nova-entrada">Nova entrada</button></h2>' +
+    (linhas ? '<div class="lista-pag grade-cartoes">' + linhas + '</div>'
+      : '<p class="vazio">' + (temEntradas ? 'Nada para receber nos próximos 30 dias.' : 'Salário, vale ou um aluguel que você recebe: cadastre e ele aparece aqui antes de chegar.') + '</p>') +
+    '<p class="frase c-entrar-nota">O que vai entrar só soma no que sobrou quando você toca em Recebi.</p>' +
+    '</section>';
+}
+function secaoCartoes() {
+  const ks = cartoesAqui();
+  if (!ks.length) return '';
+  let linhas = '';
+  ks.forEach(function (k) {
+    const f = faturaDoCartao(k);
+    linhas += linhaHtml({
+      icone: 'recibo', cor: 'casa',
+      titulo: tituloEditavel('carteira-aqui', k.id, esc(k.nome)),
+      sub: f.fechada ? 'Fatura fechada · ' + (f.vence < hoje() ? 'venceu ' : 'vence ') + porExtensoData(f.vence) : 'Fatura de ' + nomeDoMes(mesDe(f.vence)) + ' paga',
+      extra: '<span class="divisao">Já contada no Saiu quando você comprou</span>',
+      acaoDireita: f.fechada ? botao('pagar-fatura', k.id, 'Pagar fatura') : '',
+      centavos: f.fechada,
+      classes: 'conta-linha fatura-linha' + (f.fechada ? '' : ' fraca')
+    });
+    linhas += linhaHtml({
+      icone: 'recibo', cor: 'casa',
+      titulo: esc(k.nome) + ' · aberta',
+      sub: 'Fecha ' + porExtensoData(f.fecha) + ' · vence ' + porExtensoData(f.venceAberta),
+      acaoDireita: !f.fechada && f.aberta ? botao('pagar-fatura', k.id, 'Adiantar', true) : '',
+      centavos: f.aberta,
+      classes: 'conta-linha fatura-aberta'
+    });
+  });
+  S.contas.filter(function (c) { return c.cartao && c.parcelas > 1 && daVista(c); }).forEach(function (c) {
+    const a = andamentoParcelado(c);
+    if (!a.mostra) return;
+    linhas += linhaHtml({
+      icone: iconeDoGasto(c.nome), cor: familiaDe(c.nome) || 'casa',
+      titulo: tituloEditavel('editar-conta', c.id, esc(c.nome)),
+      sub: 'Parcela ' + a.feitas + ' de ' + c.parcelas + (a.proxima ? ' · a próxima em ' + porExtensoData(a.proxima) : ' · a última'),
+      extra: marcaAparelho(c),
+      centavos: c.centavos,
+      classes: 'conta-linha parcela-cartao'
+    });
+  });
+  return '<section class="bloco c-cartoes" data-paginar=".lista-pag" data-chave="cartoes"><h2 class="secao"><span class="rotulo">Cartões</span></h2>' +
+    '<div class="lista-pag grade-cartoes">' + linhas + '</div>' +
+    '<p class="frase c-entrar-nota">A fatura não soma de novo no que sobrou: cada compra contou no dia em que foi feita. Pagar a fatura é uma transferência.</p></section>';
+}
+function secaoMaisAdiante() {
+  const mesH = mesDe(hoje()), itens = [];
+  S.contas.forEach(function (c) {
+    if (c.cartao || c.ativa === false || !daVista(c)) return;
+    if (ehEntrada(c)) {
+      if (ocorrenciasDaEntrada(c, janelaAReceber().de, janelaAReceber().ate).length) return;
+    } else if (contaValeNoMes(c, mesDaContaNoCiclo(c))) return;
+    const m = ehEntrada(c) && (c.cada === 'semana' || c.cada === 'quinzena') ? '' : proximoMesDa(c, mesSeguinte(mesH));
+    if (!m && !(c.cada === 'semana' || c.cada === 'quinzena')) return;
+    itens.push({ c: c, m: m });
+  });
+  if (!itens.length) return '';
+  itens.sort(function (a, b) { return a.m < b.m ? -1 : a.m > b.m ? 1 : 0; });
+  return '<section class="bloco c-adiante" data-paginar=".lista-pag" data-chave="adiante"><h2 class="secao"><span class="rotulo">Mais adiante</span></h2>' +
+    '<div class="lista-pag grade-cartoes">' + itens.map(function (x) {
+      return linhaHtml({
+        icone: ehEntrada(x.c) ? 'entrou' : iconeDoGasto(x.c.nome), cor: familiaDe(x.c.nome) || 'casa',
+        titulo: tituloEditavel('editar-conta', x.c.id, esc(x.c.nome)),
+        sub: prefixoDoRepete(x.c, x.m) + (x.m ? (ehEntrada(x.c) ? 'Entra em ' : 'Vence em ') + nomeDoMes(x.m) + (x.m.slice(0, 4) !== mesH.slice(0, 4) ? ' de ' + x.m.slice(0, 4) : '') : ''),
+        extra: marcaAparelho(x.c),
+        centavos: centavosDe(x.c), prefixo: ehEntrada(x.c) ? '+ ' : '',
+        classes: 'conta-linha fraca'
+      });
+    }).join('') + '</div></section>';
+}
+
+// ── Ajustes: "Dinheiro e cartões" ────────────────────────────────────────────────────────────────────────────────
+function ajustesCarteirasAqui() {
+  const ks = carteirasAqui(), p = principalAqui();
+  const linhas = ks.map(function (k) {
+    const s = saldoDaCarteira(k);
+    let sub;
+    if (k.tipo === 'cartao') {
+      const f = faturaDoCartao(k);
+      sub = 'Deve ' + semQuebra(dinheiro(Math.max(0, -s))) + ' · fecha dia ' + k.fecha + ' · vence dia ' + k.vence + (f.fechada ? ' · fatura fechada ' + semQuebra(dinheiro(f.fechada)) : '');
+    } else sub = TIPO_CARTEIRA[k.tipo] + (p && p.id === k.id ? ' · do dia a dia' : '') + ' · saldo <b class="sem-quebra" data-saldo="' + s + '">' + (s < 0 ? '−' : '') + dinheiro(Math.abs(s)) + '</b>';
+    return linhaAjuste(esc(k.nome), sub, botao('carteira-aqui', k.id, 'Editar'));
+  }).join('');
+  return '<section class="bloco aju-carteiras"><h2 class="titulo-cartao">Dinheiro e cartões</h2>' +
+    '<p class="frase">' + (ks.length ? 'O saldo de cada carteira e a fatura do cartão. Transferir entre elas não é gastar.'
+      : 'Separe onde o dinheiro está (dinheiro, banco, cartão de crédito) e veja o saldo de cada um. É opcional.') + '</p>' +
+    avisoAparelho('as outras pessoas da casa e seus outros aparelhos ainda não veem') +
+    linhas +
+    '<div class="aju-carteiras-botoes"><button class="btn fraco" data-acao="nova-carteira-aqui">+ Nova carteira</button>' +
+    (ks.length >= 2 ? '<button class="btn fraco" data-acao="transferir">Transferir</button>' : '') + '</div></section>';
+}
+
+// ── formulários de conta: a repetição ───────────────────────────────────────────────────────────────────────────
+function opcoesDeMes(atual) {
+  const h = mesDe(hoje()), lista = [];
+  for (let i = 0; i < 12; i++) lista.push(mesSomado(h, i));
+  if (ehMes(atual) && lista.indexOf(atual) < 0) lista.unshift(atual);
+  return lista.map(function (m) { return '<option value="' + m + '"' + (m === atual ? ' selected' : '') + '>' + MESES[Number(m.slice(5, 7)) - 1] + ' de ' + m.slice(0, 4) + '</option>'; }).join('');
+}
+function camposRepete(c) {
+  const cada = !c ? 'mes' : c.parcelas > 0 ? 'parcelas' : c.cada === 'meses' ? String(Number(c.n) || 2) : c.cada === 'ano' ? 'ano' : 'mes';
+  const op = [['mes', 'Todo mês'], ['2', 'A cada 2 meses'], ['3', 'A cada 3 meses'], ['6', 'A cada 6 meses'], ['ano', 'Todo ano'], ['parcelas', 'Em parcelas']];
+  const agora = c && c.parcelas > 0 && ehMes(c.p1) ? Math.min(c.parcelas, Math.max(1, mesesEntre(c.p1, mesDe(hoje())) + 1)) : 1;
+  return '<label class="campo"><span class="rotulo">Repete</span><select id="c-cada">' +
+      op.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cada ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+    '<div id="c-rep-parcelas"' + (cada === 'parcelas' ? '' : ' hidden') + '>' +
+      '<label class="campo"><span class="rotulo">Quantas parcelas</span><input type="number" id="c-parcelas" min="2" max="72" inputmode="numeric" value="' + (c && c.parcelas || 10) + '"></label>' +
+      '<label class="campo"><span class="rotulo">A deste mês é a parcela nº</span><input type="number" id="c-parcela-agora" min="1" max="72" inputmode="numeric" value="' + agora + '"></label>' +
+    '</div>' +
+    '<label class="campo" id="c-rep-mes"' + (cada === 'ano' || /^\d+$/.test(cada) ? '' : ' hidden') + '><span class="rotulo">Próxima vez</span><select id="c-mes-base">' +
+      opcoesDeMes(c && ehMes(c.mesBase) ? (proximoMesDa(c, mesDe(hoje())) || c.mesBase) : mesDe(hoje())) + '</select></label>' +
+    '<label class="campo" id="c-rep-fim"' + (cada === 'parcelas' ? ' hidden' : '') + '><span class="rotulo">Termina em (se tiver fim)</span><input type="month" id="c-fim" value="' + (c && ehMes(c.fim) ? c.fim : '') + '"></label>' +
+    '<label class="campo-marcar"><input type="checkbox" id="c-estimado"' + (c && c.estimado ? ' checked' : '') + '><span>O valor muda todo mês<small>O Vero usa a média dos 3 últimos pagamentos.</small></span></label>' +
+    '<label class="campo-marcar"><input type="checkbox" id="c-debito"' + (c && c.debito ? ' checked' : '') + '><span>Débito automático<small>Paguei vira um toque, sem perguntar o valor.</small></span></label>' +
+    avisoAparelho('repetição, parcelas, valor que muda e débito automático ainda não vão para os outros aparelhos');
+}
+function ligarRepete() {
+  const sel = document.getElementById('c-cada');
+  if (!sel) return;
+  const pinta = function () {
+    const v = sel.value;
+    document.getElementById('c-rep-parcelas').hidden = v !== 'parcelas';
+    document.getElementById('c-rep-mes').hidden = !(v === 'ano' || /^\d+$/.test(v));
+    document.getElementById('c-rep-fim').hidden = v === 'parcelas';
+  };
+  sel.addEventListener('change', pinta);
+  pinta();
+}
+/** O que o formulário diz da repetição. `novos` = algo que o banco ainda não guarda (vira "só neste aparelho"). */
+function lerRepete() {
+  const sel = document.getElementById('c-cada');
+  if (!sel) return { campos: {}, novos: false };
+  const v = sel.value, r = {}, mesH = mesDe(hoje());
+  if (v === 'parcelas') {
+    const n = Math.min(72, Math.max(2, Number(document.getElementById('c-parcelas').value) || 2));
+    const k = Math.min(n, Math.max(1, Number(document.getElementById('c-parcela-agora').value) || 1));
+    r.parcelas = n; r.p1 = mesSomado(mesH, -(k - 1));
+  } else {
+    if (v === 'ano') r.cada = 'ano';
+    else if (/^\d+$/.test(v)) { r.cada = 'meses'; r.n = Number(v); }
+    if (r.cada) r.mesBase = document.getElementById('c-mes-base').value || mesH;
+    const fim = document.getElementById('c-fim').value;
+    if (ehMes(fim)) r.fim = fim;
+  }
+  if (document.getElementById('c-estimado').checked) r.estimado = true;
+  if (document.getElementById('c-debito').checked) r.debito = true;
+  return { campos: r, novos: !!(r.parcelas || r.cada || r.fim) };
+}
+function aplicarRepete(c, r) {
+  ['cada', 'n', 'mesBase', 'parcelas', 'p1', 'fim', 'estimado', 'debito'].forEach(function (k) {
+    if (r.campos[k] !== undefined) c[k] = r.campos[k]; else delete c[k];
+  });
+}
+
+// ── formulário da entrada programada ────────────────────────────────────────────────────────────────────────────
+var DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function camposEntrada(c) {
+  const cada = c ? (c.cada || 'mes') : 'mes';
+  const op = [['mes', 'Todo mês'], ['semana', 'Toda semana'], ['quinzena', 'A cada 2 semanas'], ['ano', 'Todo ano']];
+  return campoTexto('e2-nome', 'O que vai entrar', 'maxlength="40" placeholder="salário, vale, aluguel recebido"') +
+    campoValor('e2-valor', 'Quanto') +
+    '<label class="campo"><span class="rotulo">Quando</span><select id="e2-cada">' +
+      op.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cada ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+    '<label class="campo" id="e2-campo-dia"><span class="rotulo">Em que dia do mês</span><input type="number" id="e2-dia" min="1" max="31" inputmode="numeric" value="' + (c ? c.dia : 5) + '"></label>' +
+    '<label class="campo" id="e2-campo-mes"><span class="rotulo">Em que mês</span><select id="e2-mes">' + opcoesDeMes(c && ehMes(c.mesBase) ? (proximoMesDa(c, mesDe(hoje())) || c.mesBase) : mesDe(hoje())) + '</select></label>' +
+    campoData('e2-base', 'Próxima vez', c && c.base ? c.base : hoje()) +
+    '<label class="campo"><span class="rotulo">Termina em (se tiver fim)</span><input type="month" id="e2-fim" value="' + (c && ehMes(c.fim) ? c.fim : '') + '"></label>' +
+    '<label class="campo-marcar"><input type="checkbox" id="e2-estimado"' + (c && c.estimado ? ' checked' : '') + '><span>O valor muda<small>O Vero usa a média das 3 últimas vezes.</small></span></label>' +
+    '<p class="frase">Só entra no que sobrou quando você tocar em Recebi. Antes disso, aparece em "Vai entrar".</p>' +
+    avisoAparelho('as entradas programadas ainda não vão para os outros aparelhos');
+}
+function ligarEntrada() {
+  const sel = document.getElementById('e2-cada');
+  if (!sel) return;
+  const pinta = function () {
+    const v = sel.value, base = document.getElementById('e2-base');
+    document.getElementById('e2-campo-dia').hidden = v === 'semana' || v === 'quinzena';
+    document.getElementById('e2-campo-mes').hidden = v !== 'ano';
+    if (base && base.closest) { const campo = base.closest('.campo'); if (campo) campo.hidden = !(v === 'semana' || v === 'quinzena'); }
+  };
+  sel.addEventListener('change', pinta);
+  pinta();
+}
+function lerEntrada() {
+  const nome = document.getElementById('e2-nome').value.trim().slice(0, 40), centavos = lerValor('e2-valor');
+  if (!nome || !centavos) return { erro: !nome ? 'Falta o nome da entrada.' : 'Falta o valor.' };
+  const cada = document.getElementById('e2-cada').value, e = { nome: nome, centavos: centavos, tipo: 'entrada', cada: cada };
+  if (cada === 'semana' || cada === 'quinzena') {
+    const b = document.getElementById('e2-base').value;
+    e.base = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : hoje();
+    e.dia = diaDe(e.base);
+  } else {
+    e.dia = Math.min(31, Math.max(1, Number(document.getElementById('e2-dia').value) || 1));
+    if (cada === 'ano') e.mesBase = document.getElementById('e2-mes').value || mesDe(hoje());
+  }
+  const fim = document.getElementById('e2-fim').value;
+  if (ehMes(fim)) e.fim = fim;
+  if (document.getElementById('e2-estimado').checked) e.estimado = true;
+  const cat = categoriaSugerida(nome);
+  e.categoria = CAT_ENTRADA.indexOf(cat) >= 0 ? cat : /sal[aá]rio|vale|pagamento|13/i.test(nome) ? 'Salário' : '';
+  return e;
+}
+function novaEntrada() {
+  abrirForm('Nova entrada programada', camposEntrada(null), function () {
+    const e = lerEntrada();
+    if (e.erro) return oferecerDesfazer(e.erro, null);
+    // Começa no mês de hoje: a deste mês, se ainda não chegou, já aparece em "Vai entrar".
+    const nova = Object.assign({ id: id(), ativa: true, pagos: {}, vaga: donoPadrao(), desde: mesDe(hoje()), aparelho: true }, e);
+    comDesfazer(nova.nome + ': vai aparecer em "Vai entrar"', function () { S.contas.push(nova); guardar(); });
+  }, 'Criar');
+  ligarEntrada();
+}
+function editarEntrada(c0) {
+  abrirForm('Editar entrada programada', camposEntrada(c0) + botaoApagar('apagar-conta-fixa', c0.id, 'Apagar esta entrada'), function () {
+    const e = lerEntrada();
+    if (e.erro) return oferecerDesfazer(e.erro, null);
+    const atual = S.contas.find(function (x) { return x.id === c0.id; });
+    if (!atual) { fecharFolhas(); desenhar(); return; }
+    comDesfazer('Entrada corrigida', function () {
+      ['cada', 'base', 'mesBase', 'fim', 'estimado'].forEach(function (k) { delete atual[k]; });
+      Object.assign(atual, e);
+      guardar();
+    });
+  });
+  document.getElementById('e2-nome').value = c0.nome;
+  document.getElementById('e2-valor').value = (c0.centavos / 100).toFixed(2);
+  ligarEntrada();
+}
+
+// ── a folha de lançar: "Pago com" e as parcelas do cartão ──────────────────────────────────────────────────────
+var ondeFolha = '', parcelasFolha = 1;
+function pintarOnde(l) {
+  const campo = document.getElementById('campo-onde'), campoP = document.getElementById('campo-parcelas');
+  if (!campo) return;
+  const ks = carteirasAqui(), ligado = l && (l.emprestimo || l.conta || l.prog || emprestimoDeOrigem(l));
+  campo.hidden = !ks.length || !!ligado;
+  if (campo.hidden) { if (campoP) campoP.hidden = true; return; }
+  const p = principalAqui();
+  const ops = (p ? [] : [{ id: '', nome: 'Fora das carteiras' }]).concat(ks);
+  document.getElementById('onde-rotulo').textContent = tipoFolha === 'entrada' ? 'Entrou em' : 'Pago com';
+  document.getElementById('chips-onde').innerHTML = ops.map(function (k) {
+    const on = (k.id || '') === ondeFolha;
+    return '<button type="button" class="ficha-op' + (on ? ' activo' : '') + '" data-onde="' + esc(k.id || '') + '" aria-pressed="' + on + '">' + esc(k.nome) + '</button>';
+  }).join('');
+  const k = carteiraAqui(ondeFolha);
+  if (campoP) {
+    campoP.hidden = !(k && k.tipo === 'cartao' && tipoFolha === 'saida' && !emEdicao);
+    if (!campoP.hidden) document.getElementById('chips-parcelas').innerHTML = [1, 2, 3, 4, 5, 6, 10, 12].map(function (n) {
+      const on = n === parcelasFolha;
+      return '<button type="button" class="ficha-op' + (on ? ' activo' : '') + '" data-parcelas="' + n + '" aria-pressed="' + on + '">' + (n === 1 ? 'À vista' : n + 'x') + '</button>';
+    }).join('');
+  }
+}
+function abrirOnde(l) {
+  const p = principalAqui();
+  ondeFolha = l ? (l.cart && carteiraAqui(l.cart) ? l.cart : p ? p.id : '') : (S.config.ultimaCarteira && carteiraAqui(S.config.ultimaCarteira) ? S.config.ultimaCarteira : p ? p.id : '');
+  parcelasFolha = 1;
+  pintarOnde(l);
+}
+/** Grava no lançamento a carteira escolhida (só quando não é a do dia a dia: o resto já mora nela). */
+function aplicarOnde(l) {
+  if (!carteirasAqui().length) return;
+  const p = principalAqui();
+  if (ondeFolha && carteiraAqui(ondeFolha) && !(p && p.id === ondeFolha)) l.cart = ondeFolha;
+  else delete l.cart;
+  S.config.ultimaCarteira = ondeFolha;
+}
+
+// ── as ações novas (o tratador de cliques chama aqui antes do seu switch) ───────────────────────────────────────
+function acaoV82(acao, ref) {
+  switch (acao) {
+    case 'lado-contas':         ladoContas = ref; desenhar(); return true;
+    case 'pagar-debito':        pagarDebito(ref); return true;
+    case 'receber':             receberEntrada(ref); return true;
+    case 'nova-entrada':        novaEntrada(); return true;
+    case 'nova-carteira-aqui':  novaCarteiraAqui(); return true;
+    case 'carteira-aqui':       editarCarteiraAqui(ref); return true;
+    case 'apagar-carteira-aqui': apagarCarteiraAqui(ref); return true;
+    case 'k-tipo':              tipoDaFolhaCarteira(ref); return true;
+    case 'transferir':          abrirTransferir(); return true;
+    case 'pagar-fatura':        pagarFatura(ref); return true;
+    case 'apagar-parcelado':    apagarParcelado(ref); return true;
+    case 'apagar-parcela-so':       apagarParcela(false); return true;
+    case 'apagar-parcela-proximas': apagarParcela(true); return true;
+    case 'repete-sim':          responderRepeticao(ref, true); return true;
+    case 'repete-nao':          responderRepeticao(ref, false); return true;
+    case 'revisao-lancar':      abrirLancar(); return true;
+    case 'revisao-fechar':      fecharRevisao(ref); return true;
+    case 'revisao-compartilhar': compartilharRevisao(); return true;
+    case 'revisao-baixar':      baixarMes(ref); return true;
+  }
+  return false;
+}
+
 document.addEventListener('click', function (ev) {
   const b = ev.target.closest('[data-lancar],[data-acao],[data-fechar-folha]');
   if (!b) return;
   if (b.hasAttribute('data-fechar-folha')) return fecharFolhas();
   if (b.dataset.lancar) return lancar(b.dataset.lancar);
   const ref = b.dataset.ref;
+  if (acaoV82(b.dataset.acao, ref)) return;   // v82: as ações do Lote 2
   switch (b.dataset.acao) {
     case 'lancar':          return abrirLancar();
     case 'pn-periodo':      pnPeriodo = ref; pnDesloca = 0; pnMostra = PN_PASSO; return desenhar();

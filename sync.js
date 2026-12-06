@@ -36,6 +36,15 @@
      quando o lançamento as tem, para os lançamentos antigos não subirem todos de novo. */
   const MARCAS = ['natureza', 'ocasiao'];
   let bancoTemMarcas = false;
+  /* v82 · LOTE 2, ETAPA A (05/12): NADA NOVO VAI AO BANCO. Os campos novos (repetição, parcelas, entrada programada,
+     carteira daqui, cartão) moram só neste aparelho até a etapa B, com o sim do dono item por item:
+     - a linha que sobe continua com as MESMAS colunas de sempre (canon só pega CAMPOS);
+     - a conta que NASCEU com algo que o banco não guarda (`aparelho`) não sobe: um celular na v81 a contaria
+       todo mês, para sempre (o IPVA anual, a parcela 10 de 10, o salário como conta a pagar);
+     - ao ler o banco, o que só este aparelho sabe volta para o estado (como a divisão antes da coluna existir).
+     Prova: provas/prova-v82.js, parte "sincronização". */
+  const LOCAIS_CONTA = ['tipo', 'cada', 'n', 'mesBase', 'parcelas', 'p1', 'fim', 'estimado', 'debito', 'base', 'categoria'];
+  const LOCAIS_LANC = ['cart', 'prog', 'parc'];
   const TABELAS = Object.keys(CAMPOS);
 
   function ler(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -82,6 +91,7 @@
       if (l.ocasiao !== undefined) d.lancamentos[l.id].ocasiao = String(l.ocasiao || '').slice(0, 40);
     }
     for (const c of s.contas) {
+      if (c.aparelho) continue;   // v82: só neste aparelho (etapa A)
       d.fixas[c.id] = canon('fixas', { id: c.id, nome: String(c.nome).slice(0, 40), valor: c.centavos, conta: c.vaga || vaga, dia: c.dia, ativa: c.ativa !== false, desde: c.desde || null,
         total: c.total || null, dividida_com: c.total ? String(c.com || '').slice(0, 40) : null,
         // Ordenado: o banco devolve a lista como a recebeu, e outra ordem pareceria mudança.
@@ -120,6 +130,8 @@
         if (r && r[k] !== undefined && r[k] !== null) l[k] = r[k];
         else if (aqui && aqui[k] !== undefined) l[k] = aqui[k];
       });
+      // v82: a carteira daqui e a parcela do cartão só este aparelho sabe
+      if (aqui) LOCAIS_LANC.forEach(function (k) { if (aqui[k] !== undefined) l[k] = aqui[k]; });
     });
     const contas = Object.values(d.fixas).map(function (r) {
       const pagos = {};
@@ -135,7 +147,18 @@
         const aqui = S.contas.find(function (x) { return x.id === r.id; });
         if (aqui && aqui.total) { c.total = aqui.total; c.com = aqui.com; c.outroPagou = aqui.outroPagou; }
       }
+      // v82: o que só este aparelho sabe desta conta (a repetição, o débito, o valor que muda) volta junto
+      const daqui = S.contas.find(function (x) { return x.id === r.id; });
+      if (daqui) LOCAIS_CONTA.forEach(function (k) { if (daqui[k] !== undefined) c[k] = daqui[k]; });
       return c;
+    });
+    // v82: as contas que nunca subiram (entrada programada, parcelas, outro ritmo) continuam aqui, com o pago
+    // deduzido dos lançamentos, como as do banco (um número, uma fonte).
+    (S.contas || []).forEach(function (x) {
+      if (!x.aparelho || d.fixas[x.id]) return;
+      const pagos = {};
+      lancamentos.forEach(function (l) { if (l.conta === x.id) pagos[mesDoPagamento(l)] = { data: l.data, centavos: l.centavos, lanc: l.id }; });
+      contas.push(Object.assign({}, x, { pagos: pagos }));
     });
     const emprestimos = Object.values(d.emprestimos).map(function (r) {
       return { id: r.id, direcao: r.direcao, pessoa: r.pessoa, centavos: r.valor, data: r.data, prometida: r.prometido, estado: r.estado, nota: r.nota, vaga: r.conta };
