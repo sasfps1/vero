@@ -3233,7 +3233,7 @@ html body #tela#tela #lista-lanc > .linha { padding-top: var(--linha-v); padding
 /* Ajustes (a tela onde as carteiras moram) entra na régua como as outras: 16 de respiro com a borda, 12 entre cartões
    e o toque de 44 na escolha de aparência. A amostra de cor da legenda virou <svg> vazio (o mesmo quadrado de 14). */
 @media (max-width: 1179px), (max-height: 599px) {
-  html body #tela#tela > section.bloco { padding: calc(var(--respiro-cartao) - 1px) !important; }
+  html body #tela#tela > section.bloco, html body #tela#tela > .aju-grade > section.bloco { padding: calc(var(--respiro-cartao) - 1px) !important; }
 }
 .aparencia-op { position: relative; }
 .aparencia-op::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--toque)); height: max(100%, var(--toque)); transform: translate(-50%, -50%); }
@@ -3256,3 +3256,35 @@ html body #tela#tela #lista-lanc > .linha { padding-top: var(--linha-v); padding
 .apagar-escolha[hidden] { display: none; }
 .apagar-escolha .frase { margin: 0; }
 .apagar-escolha .btn { width: 100%; min-height: var(--toque); }
+
+/* v83 · três ajustes de tela (06/12). Nada de cor, fonte ou peça nova; no celular nada muda.
+   (1) Configurações no PC: os cartões em duas colunas (antes ficavam em 760 px à esquerda e a direita vazia). O
+       invólucro .aju-grade é um bloco comum fora do PC; no PC vira duas colunas de jornal (cada cartão inteiro numa
+       coluna, 12 entre colunas e entre cartões, a mesma largura das outras abas). */
+@media (min-width: 1180px) and (min-height: 600px) {
+  .aju-grade { column-count: 2; column-gap: var(--entre-cartoes); }
+  .aju-grade > section.bloco { break-inside: avoid; max-width: none; }
+}
+/* (3a) Contas no PC: o nome da conta nos cartões de "Todas as contas" aparece inteiro (quebra de linha; era
+        cortado com "…", como "Internet c…"). */
+@media (min-width: 1180px) and (min-height: 600px) {
+  html body .c-todas .grade-cartoes > .linha .titulo-editavel > span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+}
+/* (3b) a seta de uma etiqueta da régua que desceu de nível some quando passaria por cima de outra (app.js, arrumarRegua) */
+.v3-regua .rg-c.sem-seta::before { display: none; }
+/* (3b) a etiqueta deslocada para não encostar na vizinha leva a seta junto: a seta continua apontando o dia */
+.v3-regua .rg-c::before { left: calc(50% - var(--seta-dx, 0px)); }
+/* (3c) Contas no PC quando a régua desce de nível (2 ou 3 linhas): "Próxima a vencer" fica na altura natural em vez
+        de esticar vazia, liberando espaço para a coluna do lado (Metas · Entradas · Cartões · Adiante) caber sem
+        cortar texto nem a paginação. Fora do PC e na régua de 1 linha nada muda. */
+@media (min-width: 1180px) and (min-height: 600px) {
+  body .tela-grade.contas:has(.v3-regua .rg-c.baixo):has(.c-lado):has(.c-prox) {
+    grid-template-rows: auto auto minmax(0, 1fr) !important;
+    grid-template-areas: "heroi heroi prox" "heroi heroi metas" "todas todas metas";
+  }
+  body .tela-grade.contas:has(.v3-regua .rg-c.baixo):has(.c-lado):has(.c-prox):has(.c-atras) {
+    grid-template-areas: "heroi heroi prox" "heroi heroi metas" "atras todas metas";
+  }
+  body .tela-grade.contas:has(.v3-regua .rg-c.baixo) > .c-prox .c-prox-linha { margin-top: 8px; }
+  body .tela-grade.contas:has(.v3-regua .rg-c.baixo) > .c-prox .btn { margin-top: 4px; }
+}

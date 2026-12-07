@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 82;
+const VERSAO = 83;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1085,6 +1085,7 @@ function desenhar() {
   if (r !== rotaPintada) { window.scrollTo(0, 0); tela.scrollTop = 0; }
   else tela.scrollTop = rolagem;
   rotaPintada = r;
+  arrumarRegua();   // v83: antes de paginar, porque os níveis de baixo mudam a altura do "Falta pagar" no PC
   caberSemRolar();
   aparaListas();
   aparaAtalhos();
@@ -1128,7 +1129,7 @@ function paginar(caixa) {
   const velho = caixa.querySelector('.paginas');
   if (velho) velho.remove();
   if (!lista) return;
-  const itens = [].slice.call(lista.children).filter(function (el) { return !el.matches('.soma-busca, .tempo-busca, .vazio'); });
+  const itens = [].slice.call(lista.children).filter(function (el) { return !el.matches('.soma-busca, .tempo-busca, .vazio:not(.c-metas-vazio)'); });
   itens.forEach(function (el) { el.style.display = ''; });
   lista.style.maxHeight = ''; lista.classList.remove('rola-dentro');
   const transborda = function () { return caixa.scrollHeight > caixa.clientHeight + 1; };
@@ -2738,7 +2739,8 @@ function reguaDasContas(mes) {
       (marca ? '<small class="rg-n" style="left:' + x(d) + '">' + d + '</small>' : '');
   }
   if (hojeNoMes) t += '<small class="rg-hoje" style="left:' + x(hojeNoMes) + '">HOJE</small>';
-  let ultimo = -99, linha = 0, desceu = false;
+  // v83: o nível de cada etiqueta (a linha de cima ou as de baixo) sai da LARGURA medida, em arrumarRegua(), e não
+  // mais da distância em dias (com 4 ou 5 dias entre elas, "Aluguel +1" e "Energia +3" encostavam ou se cobriam).
   // v68: várias contas no mesmo dia (4 vencem no dia 10) ficavam uma por cima da outra.
   // Agora o dia vira uma marca só: "Energia +3", com a soma; os nomes ficam no rótulo.
   const porDia = {};
@@ -2750,20 +2752,59 @@ function reguaDasContas(mes) {
     if (grupo.length > 1) {
       const pagas = grupo.every(function (c) { return faltaDaConta(c, mes) === 0; });
       const soma = grupo.reduce(function (a, c) { return a + valorNaVista(c); }, 0);
-      linha = d - ultimo < 4 ? (linha ? 0 : 1) : 0; ultimo = d; if (linha) desceu = true;
       const nomes = grupo.map(function (c) { return c.nome; }).join(', ');
-      t += '<span class="rg-c grupo' + (pagas ? ' paga' : '') + (linha ? ' baixo' : '') + '" style="left:' + x(d) + '" role="note" title="' + esc(nomes) + '" aria-label="Dia ' + d + ': ' + esc(nomes) + ', ' + dinheiro(soma) + (pagas ? ', pagas' : '') + '">' +
+      t += '<span class="rg-c grupo' + (pagas ? ' paga' : '') + '" style="left:' + x(d) + '" role="note" title="' + esc(nomes) + '" aria-label="Dia ' + d + ': ' + esc(nomes) + ', ' + dinheiro(soma) + (pagas ? ', pagas' : '') + '">' +
         '<b>' + esc(grupo[0].nome) + ' +' + (grupo.length - 1) + '</b><span>' + dinheiro(soma) + '</span></span>';
       return;
     }
     const c = grupo[0], paga = faltaDaConta(c, mes) === 0;
-    linha = d - ultimo < 4 ? (linha ? 0 : 1) : 0; ultimo = d; if (linha) desceu = true;
-    t += '<button class="rg-c' + (paga ? ' paga' : '') + (linha ? ' baixo' : '') + '" style="left:' + x(d) + '" data-acao="editar-conta" data-ref="' + esc(c.id) + '" aria-label="' + esc(c.nome) + ', dia ' + c.dia + (paga ? ', paga' : '') + '">' +
+    t += '<button class="rg-c' + (paga ? ' paga' : '') + '" style="left:' + x(d) + '" data-acao="editar-conta" data-ref="' + esc(c.id) + '" aria-label="' + esc(c.nome) + ', dia ' + c.dia + (paga ? ', paga' : '') + '">' +
       '<b>' + esc(c.nome) + '</b><span>' + dinheiro(valorNaVista(c)) + '</span></button>';
   });
-  // v79: sem a linha da Leitura o cartão encolheu e a etiqueta de baixo saía cortada. Com "com-baixo"
-  // a régua reserva a altura da linha de baixo (estilo.css, bloco v79).
-  return '<div class="v3-regua so-pc' + (desceu ? ' com-baixo' : '') + '" role="img" aria-label="As contas no mês">' + t + '</div>';
+  return '<div class="v3-regua so-pc" role="img" aria-label="As contas no mês">' + t + '</div>';
+}
+/** v83 (pedido do dono, 06/12): nenhuma etiqueta da régua cobre outra. Depois de desenhar, mede cada etiqueta (a
+    largura de verdade, com a fonte que carregou) e, em ordem de dia, a põe no primeiro nível onde fica a pelo menos
+    8 px da vizinha (R8 da régua): primeiro DESLOCANDO para a direita, se basta pouco (a seta anda junto e continua no
+    dia, dentro da etiqueta); se não basta, ela DESCE um nível. Os níveis ficam a 8 px um do outro e a régua reserva a
+    altura deles (era o "com-baixo" da v79, que só conhecia um nível). Deslocar primeiro mantém o "Falta pagar" na
+    altura de sempre no caso comum (contas a 4 ou 5 dias umas das outras). A seta de uma etiqueta que desceu só
+    aparece se passa por um vão: em cima de outra etiqueta ela a cobriria. No celular a régua não aparece. */
+function arrumarRegua() {
+  [].forEach.call(document.querySelectorAll('.v3-regua'), function (rg) {
+    const cs = [].slice.call(rg.querySelectorAll('.rg-c'));
+    cs.forEach(function (c) { c.classList.remove('baixo', 'sem-seta'); c.style.bottom = ''; c.style.marginLeft = ''; c.style.removeProperty('--seta-dx'); });
+    rg.classList.remove('com-baixo'); rg.style.marginBottom = '';
+    if (!rg.offsetWidth || !cs.length) return;
+    const cartao = rg.closest('.bloco'), limite = (cartao ? cartao.getBoundingClientRect().right : rg.getBoundingClientRect().right + 30) - 8;
+    const fins = [], postas = [];
+    let alto = 0;
+    cs.forEach(function (c) {
+      const b = c.getBoundingClientRect(), folga = b.width / 2 - 10;   // quanto a seta pode andar sem sair da etiqueta
+      let n = 0, anda = 0;
+      for (;; n++) {
+        // pixel inteiro, para cima: uma margem quebrada o navegador arredonda para baixo (1/64 px) e o vão sairia 7,99
+        anda = fins[n] === undefined ? 0 : Math.max(0, Math.ceil(fins[n] + 8 - b.left));
+        if (anda === 0 || (anda <= folga && b.right + anda <= limite)) break;
+      }
+      fins[n] = b.right + anda; alto = Math.max(alto, b.height);
+      postas.push({ c: c, n: n, anda: anda, l: b.left + anda, r: b.right + anda, dia: (b.left + b.right) / 2 });
+    });
+    postas.forEach(function (p) {
+      if (p.anda) { p.c.style.marginLeft = p.anda + 'px'; p.c.style.setProperty('--seta-dx', p.anda + 'px'); }
+    });
+    if (fins.length < 2) return;
+    const base = parseFloat(getComputedStyle(cs[0]).bottom) || 0, passo = Math.ceil(alto) + 8;
+    postas.forEach(function (p) {
+      if (!p.n) return;
+      p.c.classList.add('baixo');
+      p.c.style.bottom = (base - passo * p.n) + 'px';
+      if (postas.some(function (q) { return q.n < p.n && p.dia + 4 > q.l && p.dia - 4 < q.r; })) p.c.classList.add('sem-seta');
+    });
+    const fundo = rg.getBoundingClientRect().bottom;
+    const sobra = Math.max.apply(null, cs.map(function (c) { return c.getBoundingClientRect().bottom - fundo; }));
+    if (sobra > 0) rg.style.marginBottom = Math.ceil(sobra + 6) + 'px';
+  });
 }
 
 /* v80 · O PAINEL É A CENTRAL (02/12, decisão dele por botão: "Gastos funde no Painel").
@@ -3811,10 +3852,11 @@ function ajustesAparelho() {
 
 function telaAjustes(n) {
   const c = window.veroConta ? window.veroConta() : { disponivel: false };
-  return ajustesConta(c) + ajustesCasa(c) + ajustesCarteirasAqui() + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
+  // v83: o invólucro .aju-grade põe os cartões em duas colunas no PC (estilo.css, bloco v83); fora do PC é um bloco comum
+  return '<div class="aju-grade">' + ajustesConta(c) + ajustesCasa(c) + ajustesCarteirasAqui() + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
     (c.ligado && c.conversa ? blocoAjuste('Conversa com a IA', linhaAjuste('Mensagens guardadas neste aparelho', String(c.conversa), botao('apagar-conversa', '', 'Apagar'))) : '') +
     ajustesAparelho() +
-    '<section class="bloco"><div class="sobre-vero">Vero</div><p class="frase">Feito pela SAS. O app calcula e os números são seus.</p></section>';
+    '<section class="bloco"><div class="sobre-vero">Vero</div><p class="frase">Feito pela SAS. O app calcula e os números são seus.</p></section></div>';
 }
 
 /** A folga muda o limite na hora: o congelado do dia foi feito com a folga antiga. */
@@ -5860,7 +5902,7 @@ function cartaoRevisao() {
       ' data-de="' + rv.P.de + '" data-ate="' + rv.P.ate + '" data-entrou="' + x.entrou + '" data-saiu="' + x.saiu + '" data-sobrou="' + x.sobrou + '">' +
     '<div class="seu-dia-cab"><span class="rotulo">' + (mes ? 'Seu mês' : 'Sua semana') + '</span><b>' + esc(mes ? MESES[Number(rv.P.de.slice(5, 7)) - 1] : rv.P.nome) + '</b></div>' +
     '<div class="seu-dia-trio">' +
-      '<div><span>Entrou</span><b>' + dinheiro(x.entrou) + '</b></div>' +
+      '<div><span>Entrou</span><b>' + dinheiro(x.entrou) + '</b>' + quandoEntrou(rv, x.entrou) + '</div>' +
       '<div><span>Saiu</span><b>' + dinheiro(x.saiu) + '</b></div>' +
       '<div><span>Sobrou</span><b>' + comSinal(x.sobrou) + '</b></div>' +
     '</div>' +
@@ -5876,6 +5918,19 @@ function cartaoRevisao() {
       '<button class="btn contorno" data-acao="revisao-compartilhar">Compartilhar</button>' +
       (mes ? '<button class="btn contorno" data-acao="revisao-baixar" data-ref="' + mesDe(rv.P.de) + '">Baixar o mês</button>' : '') +
     '</div></section>';
+}
+/** v83 (pedido do dono, 06/12): a semana que atravessa o mês (29 nov a 5 dez) mostrava "Entrou R$ 650,00" logo
+    abaixo do herói que diz "Ainda não entrou dinheiro este mês". Os dois estão certos, mas lado a lado parecem
+    brigar. Debaixo do "Entrou" vai de quando ele é, se veio (todo ou parte) de antes do período do herói (o mês, ou
+    o ciclo de quem recebe por salário). Nenhum número muda; a semana inteira dentro do período não ganha nada. */
+function quandoEntrou(rv, entrou) {
+  if (rv.tipo !== 'semana' || !entrou) return '';
+  const ini = cicloDe(hoje()).de;
+  if (rv.P.de >= ini) return '';
+  const antes = resumoEntre(rv.P.de, rv.P.ate < ini ? rv.P.ate : somaDias(ini, -1)).entradas;
+  if (!antes) return '';
+  const quando = cicloLigado() ? 'no período anterior' : 'em ' + MESES[Number(rv.P.de.slice(5, 7)) - 1];
+  return '<span class="rev-quando">' + (antes < entrou ? 'parte ' : '') + quando + '</span>';
 }
 function textoDaRevisao() {
   const rv = revisaoDevida() || { tipo: 'mes', P: periodoPainel('mes', -1), antes: periodoPainel('mes', -2), ate: hoje() };
