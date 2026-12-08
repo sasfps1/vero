@@ -71,11 +71,13 @@ jobs:
           }
 
           echo "Batimento do Vero - $(date -u '+%Y-%m-%d %H:%M UTC')"
-          bater "funcao batimento" "/rest/v1/rpc/batimento" POST
-          bater "lancamentos"      "/rest/v1/lancamentos?select=id&limit=1"
-          bater "casas"            "/rest/v1/casas?select=id&limit=1"
-          bater "fixas"            "/rest/v1/fixas?select=id&limit=1"
-          bater "auth"             "/auth/v1/settings"
+          # v3 (2026-12-08): anon nao tem mais privilegio em tabelas (blindagem B0).
+          # Mantemos 5 requisicoes reais por corrida (4 SQL via rpc/batimento + 1 Auth).
+          bater "funcao batimento #1" "/rest/v1/rpc/batimento" POST
+          bater "funcao batimento #2" "/rest/v1/rpc/batimento" POST
+          bater "funcao batimento #3" "/rest/v1/rpc/batimento" POST
+          bater "funcao batimento #4" "/rest/v1/rpc/batimento" POST
+          bater "auth"                "/auth/v1/settings"
 
           echo ""
           if [ "$falhas" -gt 0 ]; then
