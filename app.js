@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 83;
+const VERSAO = 84;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1146,10 +1146,12 @@ function paginar(caixa) {
     const pag = [];
     while (i < itens.length) {
       itens[i].style.display = '';
-      if (pag.length && transborda()) { itens[i].style.display = 'none'; break; }
+      // v84: uma página nunca é só um título de grupo ("Já pagas", "De meses passados"): o primeiro item vem junto
+      const soTitulo = pag.length && pag.every(function (el) { return el.matches('h3'); });
+      if (pag.length && !soTitulo && transborda()) { itens[i].style.display = 'none'; break; }
       pag.push(itens[i]); i++;
     }
-    while (pag.length > 1 && i < itens.length && pag[pag.length - 1].matches('h3.dia')) { pag.pop().style.display = 'none'; i--; }
+    while (pag.length > 1 && i < itens.length && pag[pag.length - 1].matches('h3.dia, h3.c-pagas-tit')) { pag.pop().style.display = 'none'; i--; }
     pag.forEach(function (el) { el.style.display = 'none'; });
     paginas.push(pag);
   }
@@ -3357,11 +3359,21 @@ function telaContas(n) {
     '</section>' +
     cartaoSugestao() +   // v82 (L2.2)
     proxHtml +
-    (linhasAtrasadas ? '<section class="bloco c-atras" data-paginar=".lista-pag" data-chave="atras"><h2 class="secao"><span class="rotulo">' + (cicloLigado() ? 'Venceram antes do salário' : 'De meses passados') + '</span></h2><div class="lista-pag">' + linhasAtrasadas + '</div></section>' : '') +
     '<section class="bloco c-todas" data-paginar=".lista-pag" data-chave="contas"><h2 class="secao"><span class="rotulo">Todas as contas</span>' +
       '<button class="btn pequeno" data-acao="nova-conta">Nova conta</button></h2>' +
-      (linhas || linhasPagas ? (linhas ? '<div class="lista-pag grade-cartoes">' + linhas + '</div>' : '<p class="vazio">Tudo pago este mês.</p>') +
-        (linhasPagas ? '<h3 class="c-pagas-tit">Já pagas</h3><div class="grade-cartoes c-pagas">' + linhasPagas + '</div>' : '')
+      // v84 (12/12, achado do teste de uso, o "passo pro segundo, fica bugado" do dono): UMA lista paginada, em grupos.
+      //  - "Já pagas" ficava fora da lista mas dentro da caixa: a paginação media a caixa inteira, nunca cabia nada
+      //    (1 conta por página) e os números 1 2 3 iam parar debaixo das pagas, fora da tela.
+      //  - "De meses passados" era uma caixa à parte que roubava uma coluna: "Todas as contas" ficava estreita, com
+      //    3 cartões de ~115 px e o nome caindo letra por letra.
+      // Agora as vencidas antes, as do mês e as pagas são grupos da mesma lista, cada um com o seu título (que nunca
+      // fica sozinho no fim de uma página, a mesma regra do título de dia).
+      (linhas || linhasPagas || linhasAtrasadas ? (linhas || linhasAtrasadas ? '' : '<p class="vazio">Tudo pago este mês.</p>') +
+        '<div class="lista-pag grade-cartoes">' +
+        (linhasAtrasadas ? '<h3 class="c-pagas-tit c-atras-tit">' + (cicloLigado() ? 'Venceram antes do salário' : 'De meses passados') + '</h3>' + linhasAtrasadas +
+          (linhas ? '<h3 class="c-pagas-tit">' + (cicloLigado() ? 'Deste período' : 'Deste mês') + '</h3>' : '') : '') +
+        linhas +
+        (linhasPagas ? '<h3 class="c-pagas-tit">Já pagas</h3>' + linhasPagas : '') + '</div>'
         : '<p class="vazio">Nenhuma conta fixa cadastrada. Comece pelas que se repetem todo mês: aluguel, luz, água, internet.</p>') +
     '</section>' + ladoDeContas() + '</div>';   // v82: L2.1 e L2.4 (Vai entrar, Cartões, Mais adiante e Metas)
 }
@@ -4331,7 +4343,10 @@ function abrirFolha(l) {
   document.getElementById('lancar-frase').value = '';
   // v81 (L1.5): a dica do primeiro lançamento, até a pessoa lançar a primeira saída
   document.getElementById('frase-dica').textContent = !l && !S.config.dicaVista && !S.lancamentos.some(function (x) { return x.tipo === 'saida'; })
-    ? 'Dica: digite o valor no teclado e toque em Lançar. Para corrigir depois, toque na linha.' : '';
+    ? (telaUnica && telaUnica.matches
+      // v84: no computador a dica fala de clique, não de toque, e cabe numa linha (empurrava o 0 do teclado para baixo do Lançar)
+      ? 'Dica: digite o valor (o teclado do computador também serve) e clique em Lançar.'
+      : 'Dica: digite o valor no teclado e toque em Lançar. Para corrigir depois, toque na linha.') : '';
   if (!l) avisoMicrofone();
   document.getElementById('lancar-microfone').hidden = !reconhecedor();
   pintarAtalhos(!l);

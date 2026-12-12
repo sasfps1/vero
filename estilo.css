@@ -3268,7 +3268,29 @@ html body #tela#tela #lista-lanc > .linha { padding-top: var(--linha-v); padding
 /* (3a) Contas no PC: o nome da conta nos cartões de "Todas as contas" aparece inteiro (quebra de linha; era
         cortado com "…", como "Internet c…"). */
 @media (min-width: 1180px) and (min-height: 600px) {
-  html body .c-todas .grade-cartoes > .linha .titulo-editavel > span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  html body .c-todas .grade-cartoes > .linha .titulo-editavel > span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+}
+/* v84: "Já pagas" agora é um item da lista paginada: o título ocupa a linha inteira da grade, e as pagas ficam recolhidas */
+.c-todas .grade-cartoes > .c-pagas-tit { grid-column: 1 / -1; margin: 0; }
+/* v84: com contas de meses passados (que têm dois botões, "Paguei" e "Não devo"), dois cartões por linha no PC:
+   em três, o cartão ficava com 251 px e o texto e os botões se empilhavam (139 px de altura, 1 por página). */
+@media (min-width: 1180px) and (min-height: 600px) {
+  body .c-todas .grade-cartoes:has(.c-atras-tit) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.c-todas .linha.recolhida { padding-top: var(--u1); padding-bottom: var(--u1); min-height: 0; opacity: .78; }
+.c-todas .linha.recolhida .sub { font-size: var(--letra-legenda); }
+/* v84: Novo lançamento no PC de tela baixa (a do dono é 1366x641): a 4.ª fileira do teclado (0, 00, apagar) ficava
+   debaixo do botão Lançar, sem barra de rolar. Os mesmos apertos do celular baixo, no PC. */
+@media (min-width: 640px) and (max-height: 760px) {
+  #folha-lancar .cabeca { min-height: 52px; }
+  #folha-lancar .tipo-seg button { min-height: 38px; }
+  #folha-lancar .campo-frase { margin-top: var(--u2); }
+  #folha-lancar .frase-linha input { min-height: 40px; }
+  #folha-lancar .valor-centro { padding: var(--u2) 0 var(--u1); }
+  #folha-lancar .teclado { gap: var(--u1); margin-top: var(--u1); }
+  #folha-lancar .teclado button { min-height: 46px; height: 46px; }
+  #folha-lancar .rodape-folha { padding-top: var(--u2); padding-bottom: var(--u2); }
+  #folha-lancar .rodape-folha .btn { min-height: 48px; }
 }
 /* (3b) a seta de uma etiqueta da régua que desceu de nível some quando passaria por cima de outra (app.js, arrumarRegua) */
 .v3-regua .rg-c.sem-seta::before { display: none; }
