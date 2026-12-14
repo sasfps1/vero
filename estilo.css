@@ -3310,3 +3310,161 @@ html body #tela#tela #lista-lanc > .linha { padding-top: var(--linha-v); padding
   body .tela-grade.contas:has(.v3-regua .rg-c.baixo) > .c-prox .c-prox-linha { margin-top: 8px; }
   body .tela-grade.contas:has(.v3-regua .rg-c.baixo) > .c-prox .btn { margin-top: 4px; }
 }
+
+/* ══ v87 · O PAINEL DO RIO (14/12) ═══════════════════════════════════════════════════════════════════════════════
+   Desenho aprovado: _propostas/2026-12-13-rio-do-painel/0-painel.html e 0-painel-celular.html.
+   Só cores que já existem: o herói é sempre o navy da marca (lá dentro, gelo e creme); fora dele, as tintas do tema
+   (--t1/--t2/--t3, --signal). Categoria se distingue pelo DESENHO do ícone, nunca por cor nova. */
+html body #tela#tela .pv87 { --c: var(--signal); }
+
+/* topo: o período por extenso com as setas, e Semana · Mês · Ano ao lado */
+html body #tela#tela .pv87 .pv-datas > span { font-weight: 700; }
+
+/* herói: o terceiro subcartão (Ainda vai sair) é tracejado: ainda não aconteceu */
+html body #tela#tela .pv87 .pv-dois.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html body #tela#tela .pv87 .pv-dois > .pv-vem { background: transparent; box-shadow: inset 0 0 0 1px rgba(158, 197, 232, 0.38); border: 0; outline: 1px dashed rgba(158, 197, 232, 0.45); outline-offset: -1px; }
+html body #tela#tela .pv87 .pv-comp { margin-top: 10px; }
+html body #tela#tela .pv87 .pv-livre { display: block; color: #F2EBD2; }
+html body #tela#tela .pv87 .pv-livre b { color: #F2EBD2; }
+
+/* o gráfico mês a mês, dentro do herói */
+html body #tela#tela .pv87 .pv-graf { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 14px; }
+html body #tela#tela .pv87 .pv-graf-cab { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+html body #tela#tela .pv87 .pv-graf-tit { margin: 0; font-size: 14px; font-weight: 700; color: #F2EBD2; }
+html body #tela#tela .pv87 .pv-graf-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid rgba(158, 197, 232, 0.22); background: rgba(255, 255, 255, 0.03); }
+html body #tela#tela .pv87 .pv-graf-seg button { min-height: 0; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: none; font: 600 12px/1 inherit; font-family: inherit; color: #B4BFD8; cursor: pointer; box-shadow: none; }
+html body #tela#tela .pv87 .pv-graf-seg button.activo { background: rgba(158, 197, 232, 0.20); color: #F2EBD2; }
+html body #tela#tela .pv87 .pv-graf-seg button:not(.activo):hover { background: rgba(255, 255, 255, 0.06); color: #F2EBD2; }
+html body #tela#tela .pv87 .pv-graf-svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: manipulation; }
+.pv87 .pv-graf-svg text { font-family: inherit; font-size: 11px; fill: #93A0C2; }
+.pv87 .pv-graf-svg .pg-mes.on { fill: #F2EBD2; font-weight: 700; }
+.pv87 .pv-graf-svg .pg-ano { font-size: 10px; fill: #7F8CB0; }
+.pv87 .pv-graf-svg .pg-v { font-size: 12px; font-weight: 700; fill: #F2EBD2; }
+.pv87 .pv-graf-svg .pg-zero { stroke: rgba(180, 191, 216, 0.20); stroke-width: 1; }
+.pv87 .pv-graf-svg .pg-media { stroke: rgba(207, 230, 250, 0.70); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.pv87 .pv-graf-svg .pg-b { fill: rgba(158, 197, 232, 0.34); }
+.pv87 .pv-graf-svg .pg-b.on { fill: #CFE6FA; }
+.pv87 .pv-graf-svg .pg-b.neg { fill: rgba(158, 197, 232, 0.10); stroke: rgba(207, 230, 250, 0.55); stroke-width: 1; stroke-dasharray: 3 2; }
+.pv87 .pv-graf-svg .pg-e { fill: rgba(207, 230, 250, 0.50); } .pv87 .pv-graf-svg .pg-s { fill: rgba(158, 197, 232, 0.22); }
+.pv87 .pv-graf-svg .pg-e.on { fill: #CFE6FA; } .pv87 .pv-graf-svg .pg-s.on { fill: rgba(158, 197, 232, 0.58); }
+.pv87 .pv-graf-svg .pg-alvo { fill: transparent; cursor: pointer; }
+.pv87 .pv-graf-svg .pg-realce { fill: rgba(207, 230, 250, 0.08); transition: opacity .12s; }
+html body #tela#tela .pv87 .pv-graf-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: #B4BFD8; }
+html body #tela#tela .pv87 .pv-graf-leg i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+html body #tela#tela .pv87 .pv-graf-leg i.tr { width: 16px; height: 0; border-top: 1.5px dashed rgba(207, 230, 250, 0.8); }
+html body #tela#tela .pv87 .pv-graf-leg i.e { width: 10px; height: 10px; border-radius: 3px; background: #CFE6FA; }
+html body #tela#tela .pv87 .pv-graf-leg i.s { width: 10px; height: 10px; border-radius: 3px; background: rgba(158, 197, 232, 0.5); }
+html body #tela#tela .pv87 .pv-graf-dica { margin-left: auto; color: #93A0C2; }
+html body #tela#tela .pv87 .pv-graf-vazio { margin: 0; font-size: 13px; color: #B4BFD8; }
+html body #tela#tela .pv87 .pv-dica { position: absolute; z-index: 5; display: none; flex-direction: column; gap: 1px; min-width: 196px; padding: 9px 12px; border-radius: 12px;
+  background: #0A1433; border: 1px solid rgba(158, 197, 232, 0.35); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); pointer-events: none;
+  font-size: 12.5px; line-height: 1.45; color: #B4BFD8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body #tela#tela .pv87 .pv-dica.on { display: flex; }
+html body #tela#tela .pv87 .pv-dica b { color: #F2EBD2; font-size: 13px; }
+html body #tela#tela .pv87 .pv-dica .pv-dica-sob { color: #F2EBD2; font-weight: 700; }
+html body #tela#tela .pv87 .pv-dica small { margin-top: 3px; font-size: 11.5px; color: #93A0C2; }
+
+/* ícone de categoria: um quadrado arredondado com o desenho na cor de ação */
+html body #tela#tela .pv87 .pv-ic { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; flex: none; background: rgba(var(--sinal-rgb), 0.13); color: var(--signal); }
+html body #tela#tela .pv87 .pv-ic svg.traco { width: 17px; height: 17px; }
+html body #tela#tela .pv87 .pv-ini { font-size: 13px; font-weight: 800; font-style: normal; }
+
+/* Para onde foi e Entrou: lado a lado do tablet para cima */
+html body #tela#tela .pv87 .pv-meio { display: flex; flex-direction: column; gap: inherit; gap: 16px; }
+html body #tela#tela .pv87 .pv-cat { grid-template-columns: 32px minmax(0, 1fr) auto; }
+html body #tela#tela .pv87 .pv-cat > .pv-ic { grid-area: ico; }
+html body #tela#tela .pv87 .pv-trilho { position: relative; overflow: visible; height: 8px; }
+html body #tela#tela .pv87 .pv-trilho > span:first-child { border-radius: 4px 0 0 4px; }
+html body #tela#tela .pv87 .pv-tique { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--t1); opacity: .75; }
+html body #tela#tela .pv87 .pn-legenda .l-tique { width: 2px; height: 12px; vertical-align: -2px; background: var(--t1); opacity: .75; border-radius: 1px; }
+html body #tela#tela .pv87 .pv-leg-onde { flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
+html body #tela#tela .pv87 .pv-cab-dir { margin-left: auto; font-size: var(--letra-legenda); color: var(--t3); }
+html body #tela#tela .pv87 .pv-el-lista { display: flex; flex-direction: column; }
+html body #tela#tela .pv87 .pv-el-sub { padding: 10px 0 4px; font-size: 12px; font-weight: 700; color: var(--t3); text-transform: none; }
+html body #tela#tela .pv87 .pv-el-sub:first-child { padding-top: 2px; }
+html body #tela#tela .pv87 .pv-el-sub em { font-style: normal; font-weight: 500; margin-left: 6px; padding: 0 7px; border: 1px solid var(--outline); border-radius: 999px; }
+html body #tela#tela .pv87 .pv-el { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 6px 0; }
+html body #tela#tela .pv87 .pv-el-nome { min-width: 0; display: flex; flex-direction: column; }
+html body #tela#tela .pv87 .pv-el-nome b { font-weight: 600; font-size: var(--letra-corpo); color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #tela#tela .pv87 .pv-el-nome small { font-size: 12.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #tela#tela .pv87 .pv-el-v { font-weight: 700; font-size: var(--letra-corpo); white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--t1); }
+html body #tela#tela .pv87 .pv-el.e .pv-el-v { color: var(--signal); }
+html body #tela#tela .pv87 .pv-el-vazio { margin: 4px 0; font-size: 13px; color: var(--t2); }
+
+/* Tudo, linha a linha */
+html body #tela#tela .pv87 .pv-aviso-cat { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; text-align: left;
+  background: none; border: 1px dashed rgba(var(--sinal-rgb), 0.38); color: var(--t2); font: inherit; font-size: 13px; cursor: pointer; }
+html body #tela#tela .pv87 .pv-aviso-cat b { color: var(--t1); font-weight: 600; }
+html body #tela#tela .pv87 .pv-aviso-ir { margin-left: auto; flex: none; color: var(--signal); font-weight: 700; }
+html body #tela#tela .pv87 .ex { margin-top: 4px; font-variant-numeric: tabular-nums; }
+html body #tela#tela .pv87 .ex-th { display: none; }
+html body #tela#tela .pv87 .ex-dia { padding: 10px 0 2px; border-top: 1px solid var(--outline); }
+html body #tela#tela .pv87 .ex-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 0 2px 4px; }
+html body #tela#tela .pv87 .ex-cab > h3.dia { margin: 0; padding: 0; font-size: 13px; font-weight: 600; color: var(--t2); position: static; background: none; }
+html body #tela#tela .pv87 .ex-soma { font-size: 13px; font-weight: 700; color: var(--t2); white-space: nowrap; }
+html body #tela#tela .pv87 .ex-soma.e { color: var(--signal); }
+html body #tela#tela .pv87 .ex-lin { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; width: 100%; min-height: 52px; margin: 0; padding: 6px 2px;
+  border: 0; border-radius: 12px; background: none; box-shadow: none; text-align: left; color: var(--t1); font: inherit; cursor: pointer; transition: background .15s, transform .08s; }
+html body #tela#tela .pv87 .ex-lin:hover { background: rgba(var(--sinal-rgb), 0.08); }
+html body #tela#tela .pv87 .ex-lin:active { transform: scale(.985); background: rgba(var(--sinal-rgb), 0.14); }
+html body #tela#tela .pv87 .ex-lin:focus-visible, html body #tela#tela .pv87 .pv-aviso-cat:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+html body #tela#tela .pv87 .ex-nome { min-width: 0; display: flex; flex-direction: column; }
+html body #tela#tela .pv87 .ex-nome b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #tela#tela .pv87 .ex-nome small { font-size: 12.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #tela#tela .pv87 .ex-cat, html body #tela#tela .pv87 .ex-seta, html body #tela#tela .pv87 .ex-v:empty { display: none; }
+html body #tela#tela .pv87 .ex-v { font-weight: 700; font-size: 15px; white-space: nowrap; }
+html body #tela#tela .pv87 .ex-e { color: var(--signal); }
+html body #tela#tela .pv87 .ex-tot { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 12px 2px 4px; border-top: 1px solid var(--outline-strong, var(--outline)); font-size: 14px; color: var(--t2); }
+html body #tela#tela .pv87 .ex-tot b { color: var(--t1); }
+html body #tela#tela .pv87 .ex-tot-mid { display: flex; flex-direction: column; gap: 4px; }
+html body #tela#tela .pv87 .ex-tot-mid > span, html body #tela#tela .pv87 .ex-tot-sob { display: flex; justify-content: space-between; }
+html body #tela#tela .pv87 .ex-tot-rot small { font-weight: 500; color: var(--t3); }
+html body #tela#tela .pv87 .ex-tot-e b { color: var(--signal); }
+html body #tela#tela .pv87 .ex-tot-sob { padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--outline); font-size: 15px; font-weight: 700; color: var(--t1); }
+html body #tela#tela .pv87 .ex-tot-sob b { font-size: 17px; font-weight: 800; }
+
+@media (max-width: 520px) {
+  html body #tela#tela .pv87 .pv-aviso-cat { flex-wrap: wrap; row-gap: 4px; }
+  html body #tela#tela .pv87 .pv-aviso-ir { margin-left: 0; }
+  html body #tela#tela .pv87 .pv-dois.tres { gap: 6px; }
+  html body #tela#tela .pv87 .pv-dois.tres > div { padding: 8px 9px; }
+  html body #tela#tela .pv87 .pv-dois.tres b { font-size: 14px; letter-spacing: -0.01em; }
+  html body #tela#tela .pv87 .pv-dois.tres span { font-size: 11.5px; }
+}
+@media (min-width: 900px) {
+  html body #tela#tela .pv87 .pv-meio { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
+  html body #tela#tela .pv87 .pv-meio .pv-cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 22px; row-gap: 2px; }
+  /* a lista vira tabela: Dia · O que foi · Categoria · Entrou · Saiu · No dia */
+  html body #tela#tela .pv87 .ex-th, html body #tela#tela .pv87 .ex-dia { display: grid; grid-template-columns: 150px minmax(0, 1fr) 140px; column-gap: 0; }
+  html body #tela#tela .pv87 .ex-th { align-items: center; padding: 0 0 6px; border-bottom: 1px solid var(--outline); font-size: 12px; font-weight: 600; color: var(--t3); }
+  html body #tela#tela .pv87 .ex-th-mid, html body #tela#tela .pv87 .ex-lin { display: grid; grid-template-columns: 24px minmax(0, 1fr) 190px 120px 120px 18px; column-gap: 10px; align-items: center; }
+  html body #tela#tela .pv87 .ex-th .ex-v { text-align: right; }
+  html body #tela#tela .pv87 .ex-dia { padding: 0; }
+  html body #tela#tela .pv87 .ex-cab { display: contents; }
+  html body #tela#tela .pv87 .ex-cab > h3.dia { grid-column: 1; grid-row: 1; padding: 7px 8px 0 2px; font-size: 13px; }
+  html body #tela#tela .pv87 .ex-linhas { grid-column: 2; grid-row: 1; }
+  html body #tela#tela .pv87 .ex-soma { grid-column: 3; grid-row: 1; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px;
+    border-left: 1px solid var(--outline); font-size: 13px; }
+  html body #tela#tela .pv87 .ex-lin { min-height: 34px; padding: 3px 10px 3px 6px; border-radius: 8px; }
+  html body #tela#tela .pv87 .ex-lin + .ex-lin { border-top: 1px solid rgba(var(--tinta-rgb), 0.05); border-radius: 0; }
+  html body #tela#tela .pv87 .ex-lin .pv-ic { width: 24px; height: 24px; border-radius: 7px; }
+  html body #tela#tela .pv87 .ex-lin .pv-ic svg.traco { width: 14px; height: 14px; }
+  html body #tela#tela .pv87 .ex-nome b { font-size: 14px; font-weight: 500; }
+  html body #tela#tela .pv87 .ex-nome small { display: none; }
+  html body #tela#tela .pv87 .ex-cat { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--t3); white-space: nowrap; overflow: hidden; }
+  html body #tela#tela .pv87 .ex-cat em { font-style: normal; font-size: 11.5px; color: var(--t2); padding: 1px 7px; border: 1px solid var(--outline); border-radius: 999px; }
+  html body #tela#tela .pv87 .ex-v, html body #tela#tela .pv87 .ex-v:empty { display: block; text-align: right; font-size: 14px; }
+  html body #tela#tela .pv87 .ex-seta { display: block; color: var(--t3); text-align: right; }
+  html body #tela#tela .pv87 .ex-lin:hover .ex-seta { color: var(--signal); }
+  html body #tela#tela .pv87 .ex-dia + .ex-dia, html body #tela#tela .pv87 .ex-th + .ex-dia { border-top: 1px solid var(--outline); }
+  html body #tela#tela .pv87 .ex-tot { display: grid; grid-template-columns: auto minmax(0, 1fr) 140px; align-items: center; padding: 10px 0 2px; }
+  html body #tela#tela .pv87 .ex-tot-rot { white-space: nowrap; padding-left: 2px; }
+  html body #tela#tela .pv87 .ex-tot-mid { flex-direction: row; justify-content: flex-end; gap: 28px; padding-right: 38px; }
+  html body #tela#tela .pv87 .ex-tot-mid > span { gap: 8px; }
+  html body #tela#tela .pv87 .ex-tot-sob { justify-content: flex-end; gap: 6px; align-items: baseline; padding: 0 4px 0 0; margin: 0; border: 0; font-size: 13px; font-weight: 500; color: var(--t3); }
+  html body #tela#tela .pv87 .ex-tot-sob b { font-size: 15px; color: var(--t1); }
+}
+@media (min-width: 1180px) and (min-height: 600px) {
+  html body #tela#tela .pv87 .pv-graf { margin-top: 0; }
+  html body #tela#tela .pv87 .pv-heroi { align-items: start; }
+}

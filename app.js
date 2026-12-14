@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 84;
+const VERSAO = 87;
 let soMemoria = false;
 
 const VAZIO = {
@@ -963,28 +963,44 @@ function listaHtml() {
     return html + '<p class="vazio">' + (t ? 'Nada com "' + esc(t) + '" em todo o histórico.'
       : 'Nenhum lançamento neste período. Toque no + para lançar.') + '</p>';
   }
+  /* v87 (o Painel do rio): dia a dia, com o total de cada dia (o que entrou menos o que saiu, só do que a lista
+     mostra). Sem filtro, a coluna somada é o "Sobrou" do herói, e o fecho diz isso por extenso. No PC é uma tabela
+     (Dia · O que foi · Categoria · Entrou · Saiu · No dia); no celular, o total vai no cabeçalho de cada dia. */
+  const doDia = {};
+  itens.forEach(function (l) { const d = doDia[l.data] || (doDia[l.data] = 0); doDia[l.data] = d + (l.tipo === 'entrada' ? l.centavos : -l.centavos); });
+  html += '<div class="ex" role="list"><div class="ex-th" aria-hidden="true"><span>Dia</span><span class="ex-th-mid"><span></span><span>O que foi, como você escreveu</span><span>Categoria</span>' +
+    '<span class="ex-v">Entrou</span><span class="ex-v">Saiu</span><span></span></span><span class="ex-v">No dia</span></div>';
   let diaAtual = null;
   for (const l of itens.slice(0, pnMostra)) {
     if (l.data !== diaAtual) {
+      if (diaAtual) html += '</div></div>';
       diaAtual = l.data;
-      html += '<h3 class="dia">' + rotuloDoDia(l.data) + '</h3>';
+      const v = doDia[l.data];
+      html += '<div class="ex-dia" role="listitem"><div class="ex-cab"><h3 class="dia">' + esc(dataDoExtrato(l.data)) + '</h3>' +
+        '<b class="ex-soma' + (v > 0 ? ' e' : '') + '" aria-label="No dia: ' + (v > 0 ? 'mais ' : v < 0 ? 'menos ' : '') + dinheiro(Math.abs(v)) + '">' + (v > 0 ? '+' : v < 0 ? '−' : '') + dinheiro(Math.abs(v)) + '</b></div><div class="ex-linhas">';
     }
-    const cat = categoriaDe(l), ligado = l.emprestimo || emprestimoDeOrigem(l);
-    html += linhaHtml({
-      marca: ligado ? 'transfer' : l.tipo === 'entrada' ? 'entrou' : 'saiu',
-      cor: familiaDoLancamento(l),
-      titulo: esc(String(l.nota || '').trim() || cat || 'Sem nome'),
-      // "Mercado / Mercado" não diz nada duas vezes.
-      sub: [l.nota && cat && sinNorm(l.nota) !== sinNorm(cat) ? esc(cat) : '',
-        window.veroDono ? esc(window.veroDono(l, contaVista())) : ''].filter(Boolean).join(' · '),
-      prefixo: l.tipo === 'entrada' ? '+' : '−',
-      centavos: l.centavos,
-      classes: 'compacta',
-      toque: { acao: 'editar', ref: l.id, rotulo: 'Corrigir' },
-      apagar: l.id
-    });
+    const cat = categoriaDaLinha(l), gosto = l.tipo === 'saida' && naturezaDe(l) === 'emocao';
+    const nome = String(l.nota || '').trim() || cat;
+    const dono = window.veroDono ? window.veroDono(l, contaVista()) : '';
+    const sub = [cat !== nome ? cat : '', gosto ? 'gosto' : '', dono].filter(Boolean).join(' · ');
+    html += '<button type="button" class="ex-lin" data-acao="editar" data-ref="' + esc(l.id) + '" aria-label="' + esc(nome + ', ' + (l.tipo === 'entrada' ? 'entrou ' : 'saiu ') + dinheiro(l.centavos) + '. Corrigir') + '">' +
+      pnIcone(cat, l.tipo) + '<span class="ex-nome"><b>' + esc(nome) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' +
+      '<span class="ex-cat">' + esc(cat) + (gosto ? '<em>gosto</em>' : '') + (dono ? '<em>' + esc(dono) + '</em>' : '') + '</span>' +
+      '<span class="ex-v ex-e">' + (l.tipo === 'entrada' ? '+' + dinheiro(l.centavos) : '') + '</span>' +
+      '<span class="ex-v ex-s">' + (l.tipo === 'saida' ? '−' + dinheiro(l.centavos) : '') + '</span><span class="ex-seta" aria-hidden="true">›</span></button>';
   }
+  if (diaAtual) html += '</div></div>';
   const faltam = itens.length - Math.min(pnMostra, itens.length);
+  if (!faltam && !t && !pnCat && pnTipo === 'todos' && P.de !== P.ate && itens.length) {
+    let e = 0, s = 0;
+    itens.forEach(function (l) { if (l.tipo === 'entrada') e += l.centavos; else s += l.centavos; });
+    const corre = P.ate >= hoje() && P.de <= hoje();
+    html += '<div class="ex-tot"><span class="ex-tot-rot"><b>' + itens.length + (itens.length === 1 ? ' lançamento' : ' lançamentos') + '</b>' +
+      (corre ? '<small> até ' + (pnPeriodo === 'mes' ? 'o dia ' + diaDe(hoje()) : 'hoje') + '</small>' : '') + '</span>' +
+      '<span class="ex-tot-mid"><span class="ex-tot-e">entrou <b>+' + dinheiro(e) + '</b></span><span class="ex-tot-s">saiu <b>−' + dinheiro(s) + '</b></span></span>' +
+      '<span class="ex-tot-sob" data-centavos="' + (e - s) + '">' + (e - s >= 0 ? 'sobrou <b>' + dinheiro(e - s) + '</b>' : 'saiu a mais <b>' + dinheiro(s - e) + '</b>') + '</span></div>';
+  }
+  html += '</div>';
   if (faltam > 0) {
     html += '<div class="pv-mais-nav"><button type="button" class="btn contorno pv-mais" data-acao="pn-mais">Ver mais <small>faltam ' + faltam + '</small></button></div>';
   }
@@ -1090,6 +1106,7 @@ function desenhar() {
   aparaListas();
   aparaAtalhos();
   caberPainel();
+  if (r === 'painel') ligarGraficoPainel();   // v87: o balão do gráfico mês a mês
   paginarTudo();
   // v80: veio do Início tocando num destino: o Painel abre já nos lançamentos daquela categoria
   // (ou, pelo "Mais N destinos", em "Para onde foi").
@@ -2929,11 +2946,236 @@ function pintarLancamentos() {
   if (c) c.innerHTML = corpoLancamentos();
 }
 
-function telaPainel() {
+/* ── v87 · O PAINEL DO RIO (14/12, aprovado por ele: "Levar para o app") ──────────────────────────────────────────
+   O desenho: _propostas/2026-12-13-rio-do-painel/0-painel.html (PC) e 0-painel-celular.html (celular).
+   Uma página que rola. Em cima, a olhada: o que sobrou, o que ainda vai sair e o que sobrou mês a mês. No meio,
+   "Para onde foi" e "Entrou, e o que ainda vem". Embaixo, TUDO do período, dia a dia, com o total de cada dia: a
+   coluna inteira somada é o "Sobrou" do herói.
+   ⭐ UMA FONTE: comparaPainel (herói), resumoDoMes (gráfico), paraOndeEntre (categorias), calc() com contasDoCiclo,
+   contasAtrasadas, abertos e falta (o que ainda vem) e lancamentosDoFiltro (a lista). O Painel só agrupa para desenhar.
+   Ícones: um desenho por categoria, todos na cor de ação. A forma distingue, a cor não (regra da marca).
+   Nada da vida de teste fica fixo: nomes vêm dos lançamentos de quem usa. */
+let pnVistaGraf = 'sobrou', pnGrafLargo = null;
+const SEMANA_LONGA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function pnIcone(nome, tipo) {
+  return '<span class="pv-ic" aria-hidden="true">' + icone(tipo === 'entrada' ? 'entrou' : iconeDoGasto(nome)) + '</span>';
+}
+function pnIniciais(nome) {
+  const p = String(nome || '?').trim().split(/\s+/);
+  return '<span class="pv-ic pv-ini" aria-hidden="true">' + esc((p[0] || '?').charAt(0).toUpperCase()) + '</span>';
+}
+/** "sábado, 12/12" (com o ano quando não é deste ano). Hoje e ontem dizem o nome. */
+function dataDoExtrato(d) {
+  const outroAno = d.slice(0, 4) !== hoje().slice(0, 4);
+  const pre = d === hoje() ? 'Hoje, ' : d === dataMais(-1) ? 'Ontem, ' : '';
+  const sem = SEMANA_LONGA[dataDe(d).getDay()];
+  return (pre ? pre + sem : sem.charAt(0).toUpperCase() + sem.slice(1)) + ', ' + porExtensoData(d) + (outroAno ? '/' + d.slice(0, 4) : '');
+}
+function nomeDoMesComAno(m) {
+  const nome = MESES[Number(m.slice(5, 7)) - 1];
+  return nome + (m.slice(0, 4) !== hoje().slice(0, 4) ? ' de ' + m.slice(0, 4) : '');
+}
+
+/** O rótulo do herói: "Sobrou em dezembro, até hoje (dia 12)". */
+function rotuloDoHeroi(P, atual) {
+  const h = hoje(), corre = atual && P.ate >= h;
+  if (pnPeriodo === 'mes') return 'Sobrou em ' + nomeDoMesComAno(mesDe(P.de)) + (corre ? ', até hoje (dia ' + diaDe(h) + ')' : '');
+  if (pnPeriodo === 'ano') return 'Sobrou em ' + P.nome + (corre ? ', até hoje' : '');
+  if (pnPeriodo === 'semana') return (atual ? 'Sobrou nesta semana' : 'Sobrou de ' + P.nome) + (corre ? ', até hoje' : '');
+  if (pnPeriodo === 'ciclo') return atual ? 'Sobrou desde o salário, até hoje' : 'Sobrou de ' + P.nome;
+  return 'Sobrou ' + P.nome.charAt(0).toLowerCase() + P.nome.slice(1);
+}
+
+/* ── o gráfico: o que sobrou mês a mês (ou entrou e saiu), de resumoDoMes ── */
+function mesesDoGrafico(P, n) {
+  const h = hoje(), fim = mesDe(P.ate > h ? h : P.ate), ini = mesDe(primeiroDia()), lista = [];
+  for (let k = n - 1; k >= 0; k--) { const m = mesSomado(fim, -k); if (m >= ini) lista.push(m); }
+  return lista;
+}
+function graficoPainel(P) {
+  const largo = window.innerWidth >= 700;
+  pnGrafLargo = largo;
+  const W = largo ? 600 : 330, H = largo ? 172 : 156;
+  const meses = mesesDoGrafico(P, largo ? 15 : 12);
+  const h = hoje(), mesHoje = mesDe(h), deM = mesDe(P.de), ateM = mesDe(P.ate > h ? h : P.ate);
+  const par = pnVistaGraf === 'par';
+  const seg = '<div class="pv-graf-seg" role="group" aria-label="O que o gráfico mostra">' +
+    [['sobrou', 'Sobrou'], ['par', 'Entrou e saiu']].map(function (o) {
+      const on = (par ? 'par' : 'sobrou') === o[0];
+      return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-graf" data-ref="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  const tit = par ? 'Entrou e saiu, mês a mês' : 'Quanto sobrou, mês a mês';
+  if (meses.length < 2) {
+    return '<div class="pv-graf"><div class="pv-graf-cab"><h3 class="pv-graf-tit">Quanto sobrou, mês a mês</h3></div>' +
+      '<p class="pv-graf-vazio">Quando houver mais de um mês de registros, cada mês aparece aqui, lado a lado.</p></div>';
+  }
+  const R = meses.map(function (m) { const r = resumoDoMes(m); return { m: m, e: r.entradas, s: r.saidas, v: r.resultado }; });
+  // a média dos meses inteiros antes deste (até 12): a régua do "normal" da casa
+  const inteiros = R.filter(function (x) { return x.m < mesHoje; }).slice(-12);
+  const media = !par && inteiros.length >= 3 ? Math.round(inteiros.reduce(function (a, x) { return a + x.v; }, 0) / inteiros.length) : null;
+  const slot = W / R.length, base0 = H - 30, topo = 22;
+  let svg = '', rot = '';
+  const acesos = R.filter(function (x) { return x.m >= deM && x.m <= ateM; });
+  if (!par) {
+    const alto = Math.max(1, Math.max.apply(null, R.map(function (x) { return x.v; }).concat([0, media || 0]))),
+      baixo = Math.min(0, Math.min.apply(null, R.map(function (x) { return x.v; })));
+    const Y = function (v) { return topo + (alto - v) / (alto - baixo) * (base0 - topo); };
+    const zero = Y(0), bw = Math.min(largo ? 22 : 15, slot * 0.56);
+    svg += '<line x1="0" x2="' + W + '" y1="' + zero.toFixed(1) + '" y2="' + zero.toFixed(1) + '" class="pg-zero"></line>';
+    R.forEach(function (x, i) {
+      const cx = i * slot + slot / 2, on = x.m >= deM && x.m <= ateM, y1 = Y(Math.max(x.v, 0)), y2 = Y(Math.min(x.v, 0));
+      const alt = Math.max(2, y2 - y1);
+      svg += '<rect class="pg-b' + (on ? ' on' : '') + (x.v < 0 ? ' neg' : '') + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + (x.v < 0 ? zero : zero - alt).toFixed(1) +
+        '" width="' + bw.toFixed(1) + '" height="' + alt.toFixed(1) + '" rx="4"></rect>';
+    });
+    if (media !== null) {
+      const ym = Y(media).toFixed(1);
+      svg += '<line x1="0" x2="' + W + '" y1="' + ym + '" y2="' + ym + '" class="pg-media"></line>';
+    }
+    if (acesos.length === 1) {
+      const x = acesos[0], i = R.indexOf(x), cx = i * slot + slot / 2, fim = i >= R.length - 3, ini = i <= 1;
+      const txt = (x.v < 0 ? '−' : '') + dinheiro(Math.abs(x.v)) + (x.m === mesHoje ? ' até o dia ' + diaDe(h) : '');
+      svg += '<text class="pg-v" x="' + (fim ? cx + bw / 2 : ini ? cx - bw / 2 : cx).toFixed(1) + '" y="' + (Y(Math.max(x.v, 0)) - 8).toFixed(1) +
+        '" text-anchor="' + (fim ? 'end' : ini ? 'start' : 'middle') + '">' + esc(txt) + '</text>';
+    }
+  } else {
+    const alto = Math.max(1, Math.max.apply(null, R.map(function (x) { return Math.max(x.e, x.s); })));
+    const Y = function (v) { return topo + (alto - v) / alto * (base0 - topo); };
+    const bw = Math.min(largo ? 13 : 9, slot * 0.28);
+    svg += '<line x1="0" x2="' + W + '" y1="' + base0 + '" y2="' + base0 + '" class="pg-zero"></line>';
+    R.forEach(function (x, i) {
+      const cx = i * slot + slot / 2, on = x.m >= deM && x.m <= ateM;
+      svg += '<rect class="pg-e' + (on ? ' on' : '') + '" x="' + (cx - bw - 1).toFixed(1) + '" y="' + Y(x.e).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, base0 - Y(x.e)).toFixed(1) + '" rx="3"></rect>' +
+        '<rect class="pg-s' + (on ? ' on' : '') + '" x="' + (cx + 1).toFixed(1) + '" y="' + Y(x.s).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, base0 - Y(x.s)).toFixed(1) + '" rx="3"></rect>';
+    });
+  }
+  R.forEach(function (x, i) {
+    const cx = (i * slot + slot / 2).toFixed(1), on = x.m >= deM && x.m <= ateM, mm = Number(x.m.slice(5, 7));
+    rot += '<text class="pg-mes' + (on ? ' on' : '') + '" x="' + cx + '" y="' + (H - 14) + '" text-anchor="middle">' + MESES_CURTOS[mm - 1] + '</text>';
+    if (mm === 1 || i === 0) rot += '<text class="pg-ano" x="' + cx + '" y="' + (H - 1) + '" text-anchor="middle">' + x.m.slice(0, 4) + '</text>';
+    rot += '<rect class="pg-alvo" data-i="' + i + '" x="' + (i * slot).toFixed(1) + '" y="0" width="' + slot.toFixed(1) + '" height="' + H + '"></rect>';
+  });
+  const leg = par ? '<span><i class="e"></i>entrou</span><span><i class="s"></i>saiu</span>'
+    : media !== null ? '<span><i class="tr"></i>média de ' + inteiros.length + ' meses: ' + dinheiro(media) + '</span>' : '';
+  const dados = R.map(function (x) { return [x.m, x.e, x.s]; });
+  const resumo = R.map(function (x) { return MESES[Number(x.m.slice(5, 7)) - 1] + ' de ' + x.m.slice(0, 4) + ': sobrou ' + dinheiro(x.v); }).join('; ');
+  return '<div class="pv-graf" data-meses=\'' + esc(JSON.stringify(dados)) + '\' data-w="' + W + '">' +
+    '<div class="pv-graf-cab"><h3 class="pv-graf-tit">' + tit + '</h3>' + seg + '</div>' +
+    '<svg class="pv-graf-svg' + (par ? ' par' : '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(tit + '. ' + resumo) + '">' +
+      '<rect class="pg-realce" x="0" y="0" width="' + slot.toFixed(1) + '" height="' + (H - 20) + '" rx="8" opacity="0"></rect>' + svg + rot + '</svg>' +
+    '<div class="pv-graf-leg">' + leg + '<span class="pv-graf-dica">' + (largo ? 'passe o mouse num mês; clique para abrir' : 'toque num mês') + '</span></div>' +
+    '<div class="pv-dica" id="pv-dica" role="status" aria-live="polite"></div></div>';
+}
+/** O balão do gráfico: mouse por cima no PC, um toque no celular (o segundo toque no mesmo mês abre o mês). */
+let pnDicaI = -1, pnPonteiro = 'mouse';
+function mostrarDicaPainel(g, i) {
+  const svg = g.querySelector('svg'), dica = g.querySelector('.pv-dica'), meses = JSON.parse(g.dataset.meses), W = Number(g.dataset.w);
+  if (!svg || !dica || !meses[i]) return;
+  const m = meses[i][0], e = meses[i][1], s = meses[i][2], sob = e - s, slot = W / meses.length, largo = pnGrafLargo;
+  const realce = svg.querySelector('.pg-realce');
+  if (realce) { realce.setAttribute('x', (i * slot).toFixed(1)); realce.setAttribute('opacity', '1'); }
+  dica.innerHTML = '<b>' + MESES[Number(m.slice(5, 7)) - 1] + ' de ' + m.slice(0, 4) + (m === mesDe(hoje()) ? ', até o dia ' + diaDe(hoje()) : '') + '</b>' +
+    '<span class="pv-dica-sob">' + (sob >= 0 ? 'sobrou ' + dinheiro(sob) : 'saiu ' + dinheiro(-sob) + ' a mais do que entrou') + '</span>' +
+    '<span>entrou +' + dinheiro(e) + '</span><span>saiu −' + dinheiro(s) + '</span>' +
+    '<small>' + (largo ? 'clique para abrir o mês' : 'toque de novo para abrir o mês') + '</small>';
+  dica.classList.add('on');
+  const gr = svg.getBoundingClientRect(), pr = g.getBoundingClientRect(), k = gr.width / W, cx = (gr.left - pr.left) + (i * slot + slot / 2) * k;
+  dica.style.top = (gr.top - pr.top + 4) + 'px';
+  if (largo) {
+    dica.style.right = 'auto';
+    dica.style.left = Math.max(0, Math.min(cx - dica.offsetWidth / 2, pr.width - dica.offsetWidth)) + 'px';
+  } else if (cx < pr.width / 2) { dica.style.left = 'auto'; dica.style.right = '0px'; }   // o balão fica do lado oposto ao dedo
+  else { dica.style.right = 'auto'; dica.style.left = '0px'; }
+  pnDicaI = i;
+}
+function esconderDicaPainel(g) {
+  const d = g.querySelector('.pv-dica'), r = g.querySelector('.pg-realce');
+  if (d) d.classList.remove('on');
+  if (r) r.setAttribute('opacity', '0');
+  pnDicaI = -1;
+}
+function abrirMesDoGrafico(g, i) {
+  const meses = JSON.parse(g.dataset.meses);
+  if (!meses[i]) return;
+  const ref = meses[i][0] + '-01';
+  pnPeriodo = 'mes'; pnDesloca = deslocaAte('mes', ref); pnMostra = PN_PASSO; pnDicaI = -1;
+  desenhar();
+}
+function ligarGraficoPainel() {
+  const g = document.querySelector('.pv-graf[data-meses]');
+  if (!g) return;
+  pnDicaI = -1;
+  g.addEventListener('pointerdown', function (ev) { pnPonteiro = ev.pointerType || 'mouse'; });
+  g.addEventListener('mouseover', function (ev) {
+    const a = ev.target.closest && ev.target.closest('.pg-alvo');
+    if (a && pnPonteiro === 'mouse') mostrarDicaPainel(g, Number(a.dataset.i));
+  });
+  g.addEventListener('mouseleave', function () { if (pnPonteiro === 'mouse') esconderDicaPainel(g); });
+  g.addEventListener('click', function (ev) {
+    const a = ev.target.closest && ev.target.closest('.pg-alvo');
+    if (!a) return;
+    const i = Number(a.dataset.i);
+    if (pnPonteiro === 'mouse' || pnDicaI === i) return abrirMesDoGrafico(g, i);
+    mostrarDicaPainel(g, i);
+  });
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  // o gráfico tem um desenho para tela larga e outro para o celular: ao cruzar a linha, redesenha
+  window.addEventListener('resize', function () {
+    if (rotaPintada === 'painel' && pnGrafLargo !== null && (window.innerWidth >= 700) !== pnGrafLargo) desenhar();
+  });
+}
+
+/* ── "Entrou, e o que ainda vem" ── */
+function cartaoEntrouPainel(P, vem, n) {
+  const grupos = {}, ordem = [];
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo !== 'entrada' || l.data < P.de || l.data > P.ate) return;
+    const c = categoriaDaLinha(l), k = c.toLowerCase();
+    if (!grupos[k]) { grupos[k] = { nome: c, centavos: 0, vezes: 0, notas: [], ultima: l.data }; ordem.push(k); }
+    const g = grupos[k], nt = String(l.nota || '').trim();
+    g.centavos += l.centavos; g.vezes++; if (l.data > g.ultima) g.ultima = l.data;
+    if (nt && sinNorm(nt) !== sinNorm(c) && g.notas.indexOf(nt) < 0) g.notas.push(nt);
+  });
+  const lin = function (ic, nome, sub, valor, classe) {
+    return '<div class="pv-el' + (classe ? ' ' + classe : '') + '">' + ic + '<span class="pv-el-nome"><b>' + esc(nome) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
+      '<b class="pv-el-v">' + valor + '</b></div>';
+  };
+  let html = '', vemHtml = '';
+  const lista = ordem.map(function (k) { return grupos[k]; }).sort(function (a, b) { return b.centavos - a.centavos; });
+  html += lista.length ? lista.map(function (g) {
+    const sub = g.vezes === 1 ? porExtensoData(g.ultima) + (g.notas.length ? ' · ' + esc(g.notas[0]) : '')
+      : g.vezes + ' vezes' + (g.notas.length ? ' · ' + esc(g.notas.slice(0, 2).join(', ')) + (g.notas.length > 2 ? '…' : '') : '');
+    return lin(pnIcone(g.nome, 'entrada'), g.nome, sub, '+' + dinheiro(g.centavos), 'e');
+  }).join('') : '<p class="pv-el-vazio">Nada entrou ' + esc(P.esse) + '.</p>';
+  if (vem) {
+    const sai = [];
+    contasAtrasadas().forEach(function (x) { sai.push({ nome: x.conta.nome, sub: 'venceu ' + porExtensoData(x.venc), c: x.centavos, ic: pnIcone('contas fixas') }); });
+    contasDoCiclo().forEach(function (x) { sai.push({ nome: x.c.nome, sub: (x.venc === hoje() ? 'vence hoje' : 'vence ' + SEMANA_LONGA[dataDe(x.venc).getDay()] + ', ' + porExtensoData(x.venc)), c: x.centavos, ic: pnIcone(x.c.nome) }); });
+    abertos('peguei').filter(function (e) { return !e.prometida || e.prometida <= n.ciclo.ate; }).forEach(function (e) {
+      sai.push({ nome: e.pessoa, sub: 'você pegou emprestado' + (e.prometida ? ' · combinou ' + porExtensoData(e.prometida) : ''), c: falta(e), ic: pnIniciais(e.pessoa) });
+    });
+    if (sai.length) vemHtml += '<div class="pv-el-sub">Ainda vai sair</div>' + sai.map(function (x) { return lin(x.ic, x.nome, esc(x.sub), '−' + dinheiro(x.c)); }).join('');
+    const rec = abertos('emprestei');
+    if (rec.length) {
+      vemHtml += '<div class="pv-el-sub">A receber <em>fora do que sobrou</em></div>' + rec.map(function (e) {
+        return lin(pnIniciais(e.pessoa), e.pessoa, esc('emprestado ' + porExtensoData(e.data) + (e.prometida ? ' · prometeu ' + porExtensoData(e.prometida) : '')), dinheiro(falta(e)), 'e');
+      }).join('');
+    }
+  }
+  // "Entrou" só ganha o subtítulo quando há o que ainda vem embaixo dele (senão repetiria o título)
+  if (vemHtml) html = '<div class="pv-el-sub">Entrou</div>' + html + vemHtml;
+  const tit = vemHtml ? 'Entrou, e o que ainda vem' : 'Entrou';
+  return '<section class="bloco pv-entrou" aria-label="' + tit + '"><div class="pn-cab"><h2 class="pn-titulo">' + tit + '</h2>' +
+    '<small class="pv-cab-dir">' + esc(P.nome) + '</small></div><div class="pv-el-lista">' + html + '</div></section>';
+}
+
+function telaPainel(n) {
+  n = n || calc();
   if (pnPeriodo === 'ciclo' && !cicloLigado()) pnPeriodo = 'mes';
   if (['semana', 'mes', 'ano', 'ciclo', 'livre'].indexOf(pnPeriodo) < 0) pnPeriodo = periodoPadraoPainel();
   const P = periodoPainel(pnPeriodo, pnDesloca), atual = pnDesloca === 0;
-  const ant = anteriorPainel(P), A = ant.A, Ainteiro = ant.Ainteiro;
+  const ant = anteriorPainel(P), A = ant.A;
   const C = comparaPainel(P, A), g = C.g, ga = C.antes ? C.antes.g : { total: 0, emocao: 0, lista: [], por: {} };
 
   // ── topo: um seletor de período só (Semana · Mês · Ano; o ciclo do salário e o "Desde o dia" quando existem) ──
@@ -2944,82 +3186,87 @@ function telaPainel() {
       return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-periodo" data-ref="' + o[0] + '"' +
         (o[2] !== o[1] ? ' aria-label="' + o[2] + '" title="' + o[2] + '"' : '') + '>' + o[1] + '</button>';
     }).join('');
-  const topo = '<div class="pn-periodo pv-periodo"><div class="pn-pilulas pv-pilulas" role="group" aria-label="Período">' + pilulas + '</div>' +
-    '<div class="pn-datas pv-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior"' + (podeVoltarPainel() ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
-    '<span>' + esc(P.nome) + '</span>' +
+  const topo = '<div class="pn-periodo pv-periodo"><div class="pn-datas pv-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior"' + (podeVoltarPainel() ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
+    '<span>' + esc(P.nome.charAt(0).toUpperCase() + P.nome.slice(1)) + '</span>' +
     '<button class="pn-seta" data-acao="pn-avanca" aria-label="Próximo período"' + (atual ? ' disabled' : '') + '>' + icone('avancar') + '</button></div>' +
-    // v63: no "Desde…", o seletor de data do próprio aparelho (sem teclado) e o atalho do dia em que o dinheiro caiu.
+    '<div class="pn-pilulas pv-pilulas" role="group" aria-label="Período">' + pilulas + '</div>' +
     (pnPeriodo === 'livre' ? (function () {
       const u = ultimaEntrada();
       return '<div class="pn-desde"><label>Começar a somar em <input type="date" id="pn-desde" value="' + desdePainel() + '" max="' + hoje() + '"></label>' +
         (u ? '<button type="button" class="pn-ultima" data-acao="pn-ultima" data-ref="' + u + '">Desde a última entrada <small>' + esc(dataCurta(u)) + '</small></button>' : '') + '</div>';
     })() : '') +
-    // v63: "esses 940 entraram desde que dia?" — a janela dos números, escrita UMA vez.
     '<p class="pn-janela">Somando <b>' + esc(janelaEscrita(P.de, P.ate)) + '</b></p></div>';
 
-  // ── 1. o resultado ──
-  // Sem histórico que cubra o período anterior, não se compara (nem no herói, nem no ritmo, nem nas categorias):
-  // os registros que começam no meio dele fariam qualquer período parecer pior.
+  // ── 1. o herói: o que sobrou, o que ainda vai sair e o que fica livre (só no período do calc(), que é o do Início) ──
   const inicio = primeiroDia();
   const comp = C.antes ? fraseEmReais('Sobrou', C.sobrou, C.antes.sobrou, A, C.diasDeDado)
     : !(C.saiu || C.entrou) ? ''
     : inicio > A.ate ? 'Ainda não há registro ' + esc(A.noComp || A.naPassado.toLowerCase()) + ' para comparar.'
     : 'Os registros começam em ' + esc(dataCurta(inicio)) + ': ' + esc(A.passado) + ' ficou incompleto, então ainda não dá para comparar.';
-  const heroi = '<section class="bloco he pv-heroi" aria-label="Sobrou ' + esc(P.esse) + '">' +
+  const doCalc = atual && pnPeriodo === periodoPadraoPainel();
+  const vai = doCalc ? n.contasFalta + n.euDevo : 0;
+  let livre = '';
+  if (doCalc && (vai || n.reserva)) {
+    const nc = contasDoCiclo().length + contasAtrasadas().length, partes = [];
+    if (nc) partes.push(nc === 1 ? 'a conta que falta' : 'as ' + nc + ' contas que faltam');
+    if (n.euDevo) partes.push('o que você deve');
+    let f = partes.length ? 'Pagas ' + partes.join(' e ') : '';
+    if (n.reserva) f += (f ? ' e separado' : 'Separado') + ' o que você guarda';
+    livre = f + (n.livre >= 0 ? ', ficam <b>' + dinheiro(n.livre) + ' livres</b>.' : ', faltam <b>' + dinheiro(-n.livre) + '</b> para fechar ' + (cicloLigado() ? 'até o salário' : 'o mês') + '.');
+  }
+  const heroi = '<section class="bloco he pv-heroi" aria-label="' + esc(rotuloDoHeroi(P, atual)) + '">' +
     '<div class="pv-h-esq">' +
-      '<span class="rotulo">Sobrou ' + esc(P.esse) + '</span>' +
-      '<div class="numero-grande pv-numero" data-centavos="' + C.sobrou + '">' + (C.sobrou > 0 ? '+' : C.sobrou < 0 ? '−' : '') + numeroGrande(Math.abs(C.sobrou)) + '</div>' +
-      '<div class="v2-dois pv-dois">' +
+      '<span class="rotulo">' + esc(rotuloDoHeroi(P, atual)) + '</span>' +
+      '<div class="numero-grande pv-numero" data-centavos="' + C.sobrou + '">' + (C.sobrou < 0 ? '−' : '') + numeroGrande(Math.abs(C.sobrou)) + '</div>' +
+      '<div class="v2-dois pv-dois' + (vai ? ' tres' : '') + '">' +
         '<div><span>Entrou</span><b data-centavos="' + C.entrou + '">' + (C.entrou ? '+' : '') + dinheiro(C.entrou) + '</b></div>' +
         '<div><span>Saiu</span><b class="pv-saiu" data-centavos="' + C.saiu + '">' + (C.saiu ? '−' : '') + dinheiro(C.saiu) + '</b></div>' +
+        (vai ? '<div class="pv-vem"><span>Ainda vai sair</span><b data-centavos="' + vai + '">−' + dinheiro(vai) + '</b></div>' : '') +
       '</div>' +
-      (comp ? '<p class="frase pv-comp">' + comp + '</p>' : '') +
-      // v80 (revisão de 04/12): a comparação do Saiu (a da antiga tela Gastos), em reais e com a mesma regra
-      // do Sobrou: sem histórico que cubra o período anterior, não compara.
-      (C.antes ? '<p class="frase pv-comp pv-comp-saiu">' + fraseEmReais('Saiu', C.saiu, C.antes.saiu, A, C.diasDeDado) + '</p>' : '') +
-    '</div>' +
-    // No PC, o ritmo acumulado contra o período anterior mora dentro do herói, à direita.
-    // registros que começam NO MEIO do período anterior: o ritmo também não desenha a linha de antes
-    ritmoPainel(P, Ainteiro, atual, true, !C.antes && inicio <= A.ate) +
-  '</section>';
+      (livre || comp ? '<p class="frase pv-comp">' + (livre ? '<span class="pv-livre">' + livre + '</span>' : '') + (livre && comp ? ' ' : '') + comp + '</p>' : '') +
+    '</div>' + graficoPainel(P) + '</section>';
 
-  // ── 2. para onde foi ──
-  const max = g.lista.length ? g.lista[0].centavos : 1;
+  // ── 2. para onde foi: as categorias do paraOndeEntre, com o tracinho do período anterior ──
+  const max = Math.max(g.lista.length ? g.lista[0].centavos : 1, 1);
   const linhas = g.lista.map(function (c) {
     const on = !!pnCat && pnCat.toLowerCase() === c.nome.toLowerCase();
-    const antes = ga.por[c.nome.toLowerCase()];
-    const sub = c.emocao === c.centavos ? 'tudo gosto' : c.emocao ? 'gosto ' + dinheiro(c.emocao) : 'tudo básico';
-    return '<button type="button" class="pv-cat' + (on ? ' activo' : '') + '" data-acao="pn-cat" data-ref="' + esc(c.nome) + '" aria-pressed="' + on + '" data-centavos="' + c.centavos + '" style="--c:' + corDaCategoria(c.nome) + '">' +
-      '<span class="pn-ico">' + icone(iconeDoGasto(c.nome)) + '</span>' +
-      '<span class="pv-cat-nome"><b>' + esc(c.nome) + '</b><small>' + Math.round(c.centavos * 100 / (g.total || 1)) + '% · ' + c.vezes + (c.vezes === 1 ? ' vez' : ' vezes') + ' · ' + sub + '</small></span>' +
-      '<span class="pv-cat-valor"><b>' + dinheiro(c.centavos) + '</b>' + (C.antes ? difCategoria(c.centavos, antes ? antes.centavos : 0) : '') + '</span>' +
+    const antes = C.antes ? (ga.por[c.nome.toLowerCase()] || { centavos: 0 }).centavos : null;
+    const sub = c.emocao === c.centavos ? 'gosto' : c.emocao ? 'gosto ' + dinheiro(c.emocao) : '';
+    return '<button type="button" class="pv-cat' + (on ? ' activo' : '') + '" data-acao="pn-cat" data-ref="' + esc(c.nome) + '" aria-pressed="' + on + '" data-centavos="' + c.centavos + '"' +
+      ' aria-label="' + esc(c.nome + ': ' + dinheiro(c.centavos) + (antes !== null ? '; ' + (A.comp || A.passado) + ', ' + dinheiro(antes) : '') + '. Ver os lançamentos') + '">' +
+      pnIcone(c.nome) +
+      '<span class="pv-cat-nome"><b>' + esc(c.nome) + '</b><small>' + c.vezes + (c.vezes === 1 ? ' vez' : ' vezes') + (sub ? ' · ' + sub : '') + '</small></span>' +
+      '<span class="pv-cat-valor"><b>' + dinheiro(c.centavos) + '</b></span>' +
       '<span class="pn-trilho pv-trilho" aria-hidden="true"><span class="pn-b-nec" style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></span>' +
-        '<span class="pn-b-emo" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></span></span>' +
+        '<span class="pn-b-emo" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></span>' +
+        (antes ? '<i class="pv-tique" style="left:' + Math.min(100, antes * 100 / max).toFixed(1) + '%"></i>' : '') + '</span>' +
     '</button>';
   }).join('');
-  // O antigo KPI "Por gosto" virou o resumo do topo desta seção.
-  const gosto = g.total ? '<div class="pv-gosto"><div><span class="pv-gosto-rot">Por gosto</span><b>' + dinheiro(g.emocao) + '</b>' +
-      '<small>' + Math.round(g.emocao * 100 / g.total) + '% do que saiu</small></div>' +
-      (C.antes ? '<p>' + fraseEmReais('Gosto', g.emocao, ga.emocao, A, C.diasDeDado) + '</p>' : '') + '</div>' : '';
-  // Categoria que teve gasto no período anterior e agora não: sem esta linha, as diferenças não fechavam.
   const sumiram = C.antes ? ga.lista.filter(function (c) { return !g.por[c.nome.toLowerCase()]; }) : [];
-  const onde = '<section class="bloco pv-onde" aria-label="Para onde foi"><div class="pn-cab"><h2 class="pn-titulo">Para onde foi</h2>' +
-    (g.total ? '<div class="pn-legenda"><span><i class="l-nec"></i>básico</span><span><i class="l-emo"></i>gosto</span></div>' : '') + '</div>' +
-    gosto + custoDeTrabalhoPainel(g) +
+  const legenda = g.total ? '<div class="pn-legenda pv-leg-onde">' + (C.antes ? '<span><i class="l-tique"></i>' + esc(A.comp || A.passado) + '</span>' : '') +
+    '<span><i class="l-emo"></i><span>Por gosto</span>&nbsp;' + dinheiro(g.emocao) + ' (' + Math.round(g.emocao * 100 / g.total) + '%)</span></div>' : '';
+  const onde = '<section class="bloco pv-onde" id="pv-onde" aria-label="Para onde foi"><div class="pn-cab"><h2 class="pn-titulo">Para onde foi</h2>' + legenda + '</div>' +
+    custoDeTrabalhoPainel(g) +
     (linhas ? '<div class="pv-cats">' + linhas + '</div>' +
       (sumiram.length ? '<p class="pn-sumiu">' + esc(A.naPassado) + ' também teve, e agora não: ' +
-        // cada "nome valor" numa peça só: "R$" de um lado da linha e o número do outro é valor quebrado
         sumiram.map(function (c) { return '<span class="pv-nw">' + esc(c.nome) + ' ' + dinheiro(c.centavos) + '</span>'; }).join(' · ') + '</p>' : '')
       : '<p class="pn-vazio">Nenhum gasto ' + (atual ? P.este : P.esse) + '. Quando lançar, ele aparece aqui, separado por categoria.</p>') +
     '</section>';
 
-  // ── 3. os lançamentos ──
-  const lanc = '<section class="bloco pv-lanc" id="pv-lanc" aria-label="Lançamentos"><div class="pn-cab"><h2 class="pn-titulo">Lançamentos</h2></div>' +
-    '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar por nome ou valor" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
-    '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
+  // ── 3. tudo do período, dia a dia ──
+  const ano = P.ate.slice(0, 4), semCat = lancamentosVistos().filter(function (l) {
+    return l.tipo === 'saida' && l.data.slice(0, 4) === ano && categoriaDaLinha(l) === 'Sem categoria';
+  }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  const aviso = semCat.length && !buscaTexto.trim() ? '<button type="button" class="pv-aviso-cat" data-acao="editar" data-ref="' + esc(semCat[0].id) + '">' +
+    '<span>' + (semCat.length === 1 ? 'Em ' + ano + ' falta categoria em 1 lançamento: ' : 'Em ' + ano + ' faltam categorias em ' + semCat.length + ' lançamentos. O mais novo: ') +
+    '<b>"' + esc(String(semCat[0].nota || 'sem nome').trim()) + '", ' + porExtensoData(semCat[0].data) + ', ' + semQuebra(dinheiro(semCat[0].centavos)) + '</b></span><span class="pv-aviso-ir">Pôr categoria ›</span></button>' : '';
+  const titLanc = 'Tudo ' + (pnPeriodo === 'mes' ? 'de ' + nomeDoMesComAno(mesDe(P.de)) : pnPeriodo === 'ano' ? 'de ' + P.nome
+    : pnPeriodo === 'ciclo' ? (atual ? 'desde o salário' : 'de ' + P.nome) : pnPeriodo === 'semana' ? (atual ? 'desta semana' : 'de ' + P.nome) : P.nome.charAt(0).toLowerCase() + P.nome.slice(1)) + ', linha a linha';
+  const lanc = '<section class="bloco pv-lanc" id="pv-lanc" aria-label="Lançamentos"><div class="pn-cab"><h2 class="pn-titulo">' + esc(titLanc) + '</h2></div>' +
+    '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar em todo o histórico" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
+    aviso + '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
 
-  // v81 (L1.3): Metas e Ocasiões foram para Contas, como o LEIA-ME da v80 decidiu. O Painel termina em "Lançamentos".
-  return '<div class="pn pv">' + topo + heroi + onde + passosPainel(P) + lanc + '</div>';
+  return '<div class="pn pv pv87">' + topo + heroi + '<div class="pv-meio">' + onde + cartaoEntrouPainel(P, doCalc, n) + '</div>' + passosPainel(P) + lanc + '</div>';
 }
 
 /* v52, 16/11: as METAS (lente Richard Thaler, contabilidade mental: cada caixinha com o seu teto).
@@ -6344,6 +6591,7 @@ document.addEventListener('click', function (ev) {
       inicioDia = ref; inicioVista = ref === hoje() ? 'hoje' : 'dia';
       location.hash = '#/inicio';
       return;
+    case 'pn-graf':         pnVistaGraf = ref === 'par' ? 'par' : 'sobrou'; return desenhar();
     case 'pn-mais':         pnMostra += PN_PASSO; return pintarLancamentos();
     // v80 (04/12): a resposta à pergunta do custo de trabalho. Só este aparelho (S.config não vai ao banco).
     case 'custo-trabalho': {
