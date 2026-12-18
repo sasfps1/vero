@@ -3847,3 +3847,15 @@ html body #tela#tela .pv87 .pv-graf-dica { color: rgba(246, 238, 223, 0.62); }
    feltro (entra), ardósia (casa), cobre (comida), palha (transporte), rosa-antigo (cuidado). Antes: gelo, azul vivo, damasco, rosa. */
 :root { --cat-entra: #8DB89A; --cat-casa: #8EA2B5; --cat-comida: #D39268; --cat-transporte: #E2D5AE; --cat-cuidado: #CFA1A6; }
 :root[data-tema="claro"] { --cat-transporte: #DDCFA4; }
+
+/* ── v94 · DE PONTA A PONTA (18/12 20h, pedido dele: "deixa ele estica... sem essa borda... como se fosse um quadrado").
+   No PC o app morava dentro de uma moldura de cantos redondos, 12 px afastada da janela, com fio de luz. Agora ocupa a
+   janela inteira, de canto reto: o fundo da madeira vai até a borda e a página rola por dentro como antes. */
+@media (min-width: 1180px) {
+  html body { margin: 0; height: 100vh; border-radius: 0; border: 0; box-shadow: none; }
+}
+/* Conferência de 18/12 20h (provas-navegador/telas.js): três miudezas. O contador do filtro ativo ("Tudo 5") saía
+   apagado demais; o rótulo da pergunta tinha 10 px; o seletor do gráfico no celular tinha 26 px de altura (dedo pede 32+). */
+.pv-tipo button.activo small { opacity: 1; }
+.pergunta-do-dia .rotulo { font-size: 11.5px; }
+@media (max-width: 700px) { html body #tela#tela .pv87 .pv-graf-seg button { min-height: 34px; } }
