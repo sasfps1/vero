@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 87;
+const VERSAO = 89;
 let soMemoria = false;
 
 const VAZIO = {
@@ -33,7 +33,7 @@ const VAZIO = {
   emprestimos: [],
   categorias: [],
   agenda: [],
-  config: { folga: 0.10, redondo: 500, limite: null, copia: null, oculto: false, tema: 'auto' }
+  config: { folga: 0.10, redondo: 500, limite: null, copia: null, oculto: false, tema: '' }
 };
 
 function carregar() {
@@ -776,6 +776,7 @@ const ICONES = {
   voltar: 'M15 5l-7 7 7 7', avancar: 'M9 5l7 7-7 7', lapis: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
   agenda: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4',
   certo: 'M5 12l5 5 9-10',
+  carteira: 'M4 7a2 2 0 0 1 2-2h12v4M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2zM16 14.5h.01',   // v89
   conversa: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 10h8M8 13h5',
   fechar: 'M6 6l12 12M18 6L6 18',
   lixo: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
@@ -1013,9 +1014,13 @@ let rotaPintada = null;
    "escuro" no resto — e o turno dele é das 00h às 03h, onde o escuro descansa a vista.
    Os nomes ficaram; as cores não: "claro" é o navy, "escuro" é o quase preto da logo
    (estilo.css, bloco DIA E NOITE). A escolha na mão fica guardada. Vale o que o <script> do index já pôs antes de pintar. */
+/* v89 (18/12, ordem dele: "só claro e escuro, não tem intermediário"): o Automático sai. Quem estava nele
+   fica no tema que via naquela hora, e só muda quando tocar: nada vira sozinho às 18h. */
 function temaAgora() {
-  const t = S.config.tema || 'auto', h = new Date().getHours();
-  return t === 'auto' ? (h >= 6 && h < 18 ? 'claro' : 'escuro') : t;
+  const t = S.config.tema, h = new Date().getHours();
+  if (t === 'claro' || t === 'escuro') return t;
+  S.config.tema = h >= 6 && h < 18 ? 'claro' : 'escuro';
+  return S.config.tema;
 }
 function aplicarTema() {
   const novo = temaAgora(), raiz = document.documentElement;
@@ -1026,11 +1031,11 @@ function aplicarTema() {
   // v56: o chão do v2 é um só (#060B19) de dia e de noite; a noite só baixa o texto.
   // v60: dia creme, noite azul quase preto: a barra do celular acompanha o chão
   if (meta) meta.setAttribute('content', novo === 'claro' ? '#F2EBD2' : '#060B19');
-  const t = S.config.tema || 'auto';
+  const t = novo;
   const b = document.getElementById('botao-tema');
   if (b) {
-    b.innerHTML = icone(t === 'auto' ? 'auto' : t === 'claro' ? 'sol' : 'lua');
-    b.setAttribute('aria-label', t === 'auto' ? 'Automático: creme de dia, azul-noite à noite' : t === 'claro' ? 'Sempre o creme do dia' : 'Sempre o azul da noite');
+    b.innerHTML = icone(t === 'claro' ? 'sol' : 'lua');
+    b.setAttribute('aria-label', t === 'claro' ? 'Tema claro. Tocar troca para o escuro' : 'Tema escuro. Tocar troca para o claro');
     b.title = b.getAttribute('aria-label');
   }
   const o = document.getElementById('botao-olho');
@@ -1039,16 +1044,15 @@ function aplicarTema() {
   if (mudou) window.dispatchEvent(new Event('resize'));
 }
 function trocarTema() {
-  const ordem = ['auto', 'claro', 'escuro'];
-  S.config.tema = ordem[(ordem.indexOf(S.config.tema || 'auto') + 1) % 3];
+  S.config.tema = temaAgora() === 'claro' ? 'escuro' : 'claro';   // v89: só dois
   guardar();
   desenhar();
-  oferecerDesfazer(S.config.tema === 'auto' ? 'Automático: creme de dia, azul-noite à noite' : S.config.tema === 'claro' ? 'Sempre o creme do dia' : 'Sempre o azul da noite', null);
+  oferecerDesfazer(S.config.tema === 'claro' ? 'Tema claro' : 'Tema escuro', null);
 }
 
 /** v79: a escolha direta de Ajustes (Automático · Dia · Noite). Mesmo campo do botão do PC. */
 function escolherTema(t) {
-  if (['auto', 'claro', 'escuro'].indexOf(t) < 0 || (S.config.tema || 'auto') === t) return;
+  if (['claro', 'escuro'].indexOf(t) < 0 || temaAgora() === t) return;
   S.config.tema = t;
   guardar();
   desenhar();
@@ -1655,12 +1659,17 @@ function contasLogoDepois(n) {
 function contaDoPode(n) {
   return n && n.gastoHoje > 0 && n.limite > 0 ? ': o limite do dia é ' + dinheiro(n.limite) + ' e já saíram ' + dinheiro(n.gastoHoje) : '';
 }
+/** v89 (18/12): "O mês está R$ 481 abaixo de zero" ele leu como o dinheiro da carteira. É o resultado do
+    período (entrou − saiu), sem o que sobrou do mês anterior: a frase agora diz isso com as palavras do dia a dia. */
+function frasePassouDoQueEntrou(est) {
+  return (oPeriodo() === 'o mês' ? 'Neste mês' : 'Neste período') + ' saiu <b>' + dinheiro(est.deficit) + '</b> a mais do que entrou.';
+}
 function linhaHeroiV2(n, r, est, pctFicou, pode) {
   if (est && est.estado === 'recuperacao') {
     return 'O dia abateu <b>' + est.abateuPct + '%</b> do déficit. Faltam <b>' + dinheiro(est.deficit) + '</b> para zerar ' + oPeriodo() + ': segure os extras até lá.';
   }
   if (est && est.estado === 'contencao') {
-    return OPeriodo() + ' está <b>' + dinheiro(est.deficit) + '</b> abaixo de zero. Para empatar: <b>' + dinheiro(est.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '.';
+    return frasePassouDoQueEntrou(est) + ' Para empatar: <b>' + dinheiro(est.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '.';
   }
   if (est && est.estado === 'esperando') return fraseEsperando(est);
   if (inicioVista !== 'hoje') return r.entradas ? '<b>' + pctFicou + '%</b> do que entrou ficou.' : '';
@@ -1695,6 +1704,7 @@ function heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) {
       '<div><span>Saiu</span><b>' + (r.saidas ? '−' : '') + dinheiro(r.saidas) + '</b></div>' +
     '</div>' +
     '<p class="v2-linha-mes">' + linhaHeroiV2(n, r, est, pctFicou, pode) + '</p>' +
+    linhaCarteiraHeroi() +   // v89: o dinheiro de verdade, ao lado do resultado
   '</section>' +
   // v79 (ordem dele, 02/12 10h35): no celular o aviso fica ABAIXO do "Sobrou hoje", não dentro
   avisoHojeAmanha('fora');
@@ -1782,7 +1792,7 @@ function heroiPCv3(n, p, r, ficou, est, pode, pulso) {
   const e = est && est.estado;
   let sub;
   if (e === 'contencao') {
-    sub = 'Para empatar ' + oPeriodo() + ': <b>' + dinheiro(est.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '. ' + OPeriodo() + ' está ' + dinheiro(est.deficit) + ' abaixo de zero.';
+    sub = frasePassouDoQueEntrou(est) + ' Para empatar: <b>' + dinheiro(est.metaDia) + '</b> por dia ' + ateOFimDoPeriodo() + '.';
   } else if (e === 'recuperacao') {
     sub = 'O dia abateu <b>' + est.abateuPct + '%</b> do déficit. Faltam <b>' + dinheiro(est.deficit) + '</b> para zerar ' + oPeriodo() + '.';
   } else if (e === 'esperando') {
@@ -1804,6 +1814,7 @@ function heroiPCv3(n, p, r, ficou, est, pode, pulso) {
     '</div>' +
     avisoHojeAmanha() +
     '<p class="v3-sub">' + sub + '</p>' +
+    linhaCarteiraHeroi() +   // v89
   '</section>';
 }
 function inicioPCv3(n, p, r, ficou, est, abas, pode, pulso) {
@@ -2466,10 +2477,23 @@ function abrirDia(data) {
         '<button class="btn pequeno fraco" data-acao="apagar-lembrete" data-ref="' + esc(a.id + '|' + data) + '">Apagar</button></div>';
     }).join('') + '</div>';
   }
+  /* v89 (18/12, ele: "paguei a pensão dia 17 e ainda aparece como pendente"): a conta paga dizia só ", paga",
+     miúdo, igual à que falta. Agora cada conta é uma linha: a paga ganha o selo verde-musgo e o dia em que saiu
+     ("paga antes, dia 17"); a que falta diz que falta. E o dia em que a conta foi paga mostra o pagamento. */
   if (vence.length) {
-    html += '<p class="dia-contas">Vence: ' + vence.map(function (c) {
-      return esc(c.nome) + ' (' + dinheiro(valorNaVista(c)) + (faltaDaConta(c, mes) === 0 ? ', paga' : '') + ')';
-    }).join(' · ') + '</p>';
+    html += '<div class="dia-contas-v89"><span class="rotulo">Vence neste dia</span>' + vence.map(function (c) {
+      const paga = faltaDaConta(c, mes) === 0, pg = c.pagos && c.pagos[mes];
+      const quando = paga && pg && pg.data ? (pg.data < data ? 'paga antes, dia ' + diaDe(pg.data) : 'paga dia ' + diaDe(pg.data)) : paga ? 'paga' : 'falta pagar';
+      return '<div class="dia-conta' + (paga ? ' paga' : '') + '">' + (paga ? icone('certo') : '') + '<b>' + esc(c.nome) + '</b>' +
+        '<span>' + dinheiro(valorNaVista(c)) + '</span><small>' + quando + '</small></div>';
+    }).join('') + '</div>';
+  }
+  const pagouAqui = lancamentosVistos().filter(function (l) { return l.data === data && l.tipo === 'saida' && l.conta; });
+  if (pagouAqui.length) {
+    html += '<div class="dia-contas-v89"><span class="rotulo">Contas pagas neste dia</span>' + pagouAqui.map(function (l) {
+      return '<div class="dia-conta paga">' + icone('certo') + '<b>' + esc(String(l.nota || '').trim() || 'Conta') + '</b><span>' + dinheiro(l.centavos) + '</span>' +
+        '<small>conta do mês: sai do mês, não do resultado do dia</small></div>';
+    }).join('') + '</div>';
   }
   if (teveLanc) html += '<button class="btn contorno dia-ver" data-acao="dia-ver" data-ref="' + data + '">Ver os lançamentos deste dia</button>';
   html += '<h3 class="dia-novo">Marcar neste dia</h3>' +
@@ -4092,12 +4116,12 @@ function ajustesAparelho() {
   // v79 (02/12, pedido dele: "no celular o modo de dia não está aparecendo"): o botão sol/lua só
   // existe no PC. Aqui a mesma escolha (S.config.tema, que já existia e não sai do aparelho), em
   // qualquer largura. O Automático continua a regra de sempre, pela hora: não muda o que ele vê.
-  const tema = S.config.tema || 'auto';
-  const aparencia = '<div class="aparencia" role="group" aria-label="Aparência">' + [['auto', 'Automático'], ['claro', 'Dia'], ['escuro', 'Noite']].map(function (o) {
+  const tema = temaAgora();   // v89: só claro e escuro
+  const aparencia = '<div class="aparencia" role="group" aria-label="Aparência">' + [['claro', 'Claro'], ['escuro', 'Escuro']].map(function (o) {
     return '<button type="button" class="aparencia-op' + (tema === o[0] ? ' activo' : '') + '" data-acao="tema-escolher" data-ref="' + o[0] + '" aria-pressed="' + (tema === o[0]) + '">' + o[1] + '</button>';
   }).join('') + '</div>';
   return blocoAjuste('Este aparelho',
-    '<div class="ajuste ajuste-aparencia"><div class="ajuste-texto">Aparência<small>' + (tema === 'auto' ? 'Automático: creme das 6h às 18h, azul-noite no resto do dia.' : tema === 'claro' ? 'Sempre o creme do dia.' : 'Sempre o azul da noite.') + '</small></div>' + aparencia + '</div>' +
+    '<div class="ajuste ajuste-aparencia"><div class="ajuste-texto">Aparência<small>' + (tema === 'claro' ? 'Claro, a qualquer hora.' : 'Escuro, a qualquer hora.') + '</small></div>' + aparencia + '</div>' +
     linhaAjuste('Esconder os valores', 'Para abrir o app na rua. Tocar no anel do Vero faz o mesmo.', botao('ocultar', '', S.config.oculto ? 'Mostrar' : 'Esconder')) +
     // v81 (revisão de 05/12): a madrugada é escolha da pessoa e pode ser mudada aqui, não só na pergunta única.
     linhaAjuste('Lançar como ontem até as 5h', S.config.madrugada === 'sim' ? 'Ligado: das 0h às 5h o lançamento vai com a data de ontem.' : 'Desligado: a data é sempre a de hoje.',
@@ -4871,6 +4895,7 @@ function lancar(tipo) {
   aplicarOnde(l);   // v82 (L2.3): a carteira escolhida em "Pago com"
   const kCartao = carteiraAqui(l.cart), nParc = tipo === 'saida' && kCartao && kCartao.tipo === 'cartao' ? parcelasFolha : 1;
   S.lancamentos.push(l);
+  lancouAgora = l.id;   // v88: a linha nova acende na tela
   // v82 (L2.4): no cartão em N vezes, a compra vira um programado e cada parcela cai no mês dela
   if (nParc > 1) comprarParcelado(l, nParc);
   if (tipo === 'saida') S.config.dicaVista = true;   // v81: a dica do primeiro lançamento já cumpriu o papel
@@ -5815,12 +5840,17 @@ function carteiraDoLanc(l) {
 function saldoDaCarteira(k) {
   let s = k.saldo || 0;
   const desde = k.desde || '0000-00-00';
+  /* v89 (18/12, "conferir com a carteira"): quando o saldo foi dito num momento (k.em), o que foi lançado
+     ANTES desse momento já está dentro do valor que a pessoa digitou. Sem isto, conferir às 23h somava de
+     novo o mercado das 10h. Vale também para o que foi lançado depois com data de antes (já estava no bolso). */
+  const antes = function (data, em) { return data < desde || (data === desde && (em || 0) <= k.em); };
   S.lancamentos.forEach(function (l) {
     if (carteiraDoLanc(l) !== k.id) return;
-    if (!l.cart && l.data < desde) return;   // o histórico de antes da carteira já está no saldo que a pessoa disse
+    if (k.em ? antes(l.data, l.em) : (!l.cart && l.data < desde)) return;   // o histórico de antes já está no saldo que a pessoa disse
     s += l.tipo === 'entrada' ? l.centavos : -l.centavos;
   });
   transferencias().forEach(function (t) {
+    if (k.em && antes(t.data, t.em)) return;
     if (t.para === k.id) s += t.centavos;
     if (t.de === k.id) s -= t.centavos;
   });
@@ -5879,7 +5909,7 @@ function novaCarteiraAqui() {
     const k = lerCarteira();
     if (k.erro) return oferecerDesfazer(k.erro, null);
     if (carteirasAqui().some(function (x) { return x.nome.toLowerCase() === k.nome.toLowerCase(); })) return oferecerDesfazer('Já existe uma carteira com esse nome.', null);
-    k.id = 'k' + id(); k.desde = hoje();
+    k.id = 'k' + id(); k.desde = hoje(); k.em = Date.now();   // v89: o saldo dito agora já tem o que foi lançado hoje
     comDesfazerAqui('Carteira criada', function () { guardarAqui('carteirasAqui', carteirasAqui().concat([k])); });
   }, 'Criar carteira');
 }
@@ -5918,6 +5948,43 @@ function transferir(deId, paraId, centavos, nota) {
   guardarAqui('transferencias', transferencias().concat([t]));
   return t;
 }
+/* ── v89 · CONFERIR COM A CARTEIRA (18/12, pedido dele) ─────────────────────────────────────────────────
+   Ele, no celular: "tá −401... não tá com o dinheiro que eu estou na carteira". O −401 era o RESULTADO de
+   dezembro (entrou − saiu), não o saldo: o app nunca soube com quanto o mês começou. A contabilidade chama
+   isso de confundir resultado com caixa; o remédio é a conciliação: a pessoa diz quanto TEM, e daí para a
+   frente cada lançamento soma ou tira. Reusa a carteira do dia a dia (L2.3); não é lançamento, então não
+   entra no Saiu, no Para onde foi nem no limite do dia. O "Sobrou" do mês continua dizendo o mês. */
+function linhaCarteiraHeroi() {
+  if (inicioVista !== 'hoje') return '';
+  const p = principalAqui();
+  if (!p) return '<button type="button" class="v2-carteira vazia" data-acao="conferir-carteira">' + icone('carteira') +
+    '<span>Quanto você tem na carteira agora?</span><b>Conferir</b></button>';
+  const s = saldoDaCarteira(p), quando = p.em ? (p.desde === hoje() ? 'conferido hoje' : 'conferido ' + dataCurta(p.desde)) : '';
+  return '<button type="button" class="v2-carteira" data-acao="conferir-carteira" aria-label="Na carteira agora: ' + dinheiro(s) + '. Conferir com a carteira">' +
+    icone('carteira') + '<span>Na carteira agora' + (quando ? ' <small>· ' + quando + '</small>' : '') + '</span>' +
+    '<b data-centavos="' + s + '">' + (s < 0 ? '−' : '') + dinheiro(Math.abs(s)) + '</b></button>';
+}
+function abrirConferir() {
+  const p = principalAqui(), atual = p ? saldoDaCarteira(p) : null;
+  abrirForm('Conferir com a carteira',
+    '<p class="frase">Quanto você tem agora, somando o dinheiro na mão e o da conta do dia a dia?</p>' +
+    campoValor('cf-valor', 'Tenho agora') +
+    '<p class="frase">' + (p ? 'Pelo que foi lançado, o Vero acha que são <b>' + dinheiro(atual) + '</b>. ' : '') +
+      'O valor que você disser vira o ponto de partida: não conta como gasto nem como entrada, e o resultado do mês continua o mesmo.</p>' +
+    avisoAparelho('o celular e o computador conferem cada um o seu'),
+    function () {
+      const campo = document.getElementById('cf-valor'), bruto = String(campo.value || '').replace(',', '.').trim();
+      const c = Math.round(Number(bruto) * 100);
+      if (bruto === '' || !(c >= 0) || c > 99999999) return oferecerDesfazer('Falta o valor (pode ser zero).', null);
+      comDesfazerAqui('Carteira conferida: ' + dinheiro(c), function () {
+        const agora = { saldo: c, desde: hoje(), em: Date.now() };
+        if (p) guardarAqui('carteirasAqui', carteirasAqui().map(function (x) { return x.id === p.id ? Object.assign({}, x, agora) : x; }));
+        else guardarAqui('carteirasAqui', carteirasAqui().concat([Object.assign({ id: 'k' + id(), nome: 'Dia a dia', tipo: 'dinheiro' }, agora)]));
+      });
+    }, 'Conferir');
+  if (p && atual >= 0) document.getElementById('cf-valor').placeholder = (atual / 100).toFixed(2).replace('.', ',');
+}
+
 function abrirTransferir() {
   const ks = carteirasAqui();
   if (ks.length < 2) return oferecerDesfazer('Crie duas carteiras para transferir entre elas.', null);
@@ -6538,6 +6605,7 @@ function acaoV82(acao, ref) {
     case 'receber':             receberEntrada(ref); return true;
     case 'nova-entrada':        novaEntrada(); return true;
     case 'nova-carteira-aqui':  novaCarteiraAqui(); return true;
+    case 'conferir-carteira':   abrirConferir(); return true;   // v89
     case 'carteira-aqui':       editarCarteiraAqui(ref); return true;
     case 'apagar-carteira-aqui': apagarCarteiraAqui(ref); return true;
     case 'k-tipo':              tipoDaFolhaCarteira(ref); return true;
@@ -6829,7 +6897,7 @@ document.addEventListener('change', function (ev) {
   document.getElementById('campo-nova').hidden = ev.target.value !== '__nova';
 });
 
-window.addEventListener('hashchange', function () { desenhar(); });
+window.addEventListener('hashchange', function () { trocarDeTela(); });   // v88: a troca de tela com movimento
 
 // No computador, Esc fecha a folha aberta.
 document.addEventListener('keydown', function (ev) {
@@ -7020,3 +7088,151 @@ function avisarCurto(t) { oferecerDesfazer(t, null); }
     });
   }
 })();
+
+/* ── v88 · MOVIMENTO (prova de 14/12, pedido dele: "deixe o aplicativo dinâmico, algo tecnológico") ──────
+   Regras (nota "Animação web, as quatro camadas" do cofre): só movimento RESPONSIVO (nasce do toque dele),
+   só transform e opacity, troca de tela pela View Transitions API como enhancement, e "reduzir movimento"
+   no aparelho desliga tudo. Nada pisca, nada fica em loop. Nenhuma conta muda: é só a pintura. */
+var lancouAgora = null;           // o id do lançamento que acabou de nascer (acende na lista)
+var rotaDoMovimento = null;       // a tela que esta camada viu por último
+var heroiAntes = null;            // o número do herói da tela de antes, para rolar até o da nova
+function movCalmo() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+function movVisivel(e) { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; }
+const MOV_ORDEM = ['inicio', 'painel', 'contas', 'pessoas', 'ajustes'];
+
+/* O herói de cada tela ganha o mesmo nome: na troca, o cartão azul de uma "vira" o da outra. */
+function movHeroi() {
+  const tela = document.getElementById('tela');
+  if (!tela) return null;
+  tela.querySelectorAll('.mv-heroi').forEach(function (e) { e.classList.remove('mv-heroi'); });
+  const h = [].slice.call(tela.querySelectorAll('section')).find(function (e) { return /heroi|\bhe\b/.test(e.className) && movVisivel(e); });
+  if (h) h.classList.add('mv-heroi');
+  return h || null;
+}
+function movInteiro(h) {
+  // o número grande é: [sinal] <R$> inteiro <,centavos>; o sinal mora fora do nó do inteiro
+  const el = h && h.querySelector('.numero-grande, .v3-numero, .v2-numero');
+  if (!el) return null;
+  for (let i = 0; i < el.childNodes.length; i++) {
+    const t = el.childNodes[i];
+    if (t.nodeType === 3 && /\d/.test(t.nodeValue)) return { t: t, neg: /^\s*[−-]/.test(el.textContent) };
+  }
+  return null;
+}
+function movValor(n) { return n ? Number(n.t.nodeValue.replace(/\D/g, '')) * (n.neg ? -1 : 1) : null; }
+/* O número do herói rola do valor da tela de antes até o desta (odômetro, 520 ms, a desacelerar).
+   Só o inteiro gira; se o sinal mudou de uma tela para a outra, gira a partir do zero. */
+function movRolar(n, de, para) {
+  if (!n || de === null || para === null || de === para || S.config.oculto || movCalmo()) return;
+  const t = n.t, alvo = Math.abs(para), ini = (de < 0) === (para < 0) ? Math.abs(de) : 0;
+  const t0 = performance.now(), dur = 520;
+  (function passo(agora) {
+    const k = Math.min(1, Math.max(0, (agora - t0) / dur)), e = 1 - Math.pow(1 - k, 4);
+    t.nodeValue = Math.round(ini + (alvo - ini) * e).toLocaleString('pt-BR');
+    if (k < 1 && t.parentNode) requestAnimationFrame(passo);
+  })(t0);
+}
+/* A tela nova chega em ondas: os cartões sobem um atrás do outro, o calendário acende dia a dia,
+   as barras do gráfico crescem da linha do zero e as de "Para onde foi" enchem. */
+var movEntrouEm = -1e9;          // quando a última onda começou (performance.now)
+var movChavePainel = '';          // período e deslocamento do Painel na última pintura
+/* ja: milissegundos que a onda já andou (um redesenho no meio dela continua do mesmo ponto, sem pulo).
+   soGrafico: só as barras (troca de período dentro do Painel: os cartões ficam onde estão). */
+function movEntrar(ja, soGrafico) {
+  const tela = document.getElementById('tela');
+  if (!tela || movCalmo()) return;
+  ja = ja || 0;
+  if (!ja) movEntrouEm = performance.now();
+  tela.style.setProperty('--mv-ja', Math.round(ja) + 'ms');
+  const marcar = function (lista, classe) { lista.forEach(function (e, i) { e.style.setProperty('--i', i); e.classList.add(classe); }); return lista; };
+  const todos = [];
+  if (!soGrafico) {
+    todos.push.apply(todos, marcar([].slice.call(tela.querySelectorAll('section')).filter(movVisivel).slice(0, 10), 'mv-entra'));
+    todos.push.apply(todos, marcar([].slice.call(tela.querySelectorAll('.cal button.d')), 'mv-onda'));
+  }
+  const barras = [].slice.call(tela.querySelectorAll('.pv-graf rect.pg-b, .pv-graf rect.pg-s, .pv-graf rect.pg-e, .pv-graf rect.pg-realce'));
+  if (barras.length) {
+    // a linha do zero é o pé mais comum; barra que começa nela (valor negativo) cresce para baixo
+    const pes = {};
+    barras.forEach(function (b) { const p = Math.round(+b.getAttribute('y') + +b.getAttribute('height')); pes[p] = (pes[p] || 0) + 1; });
+    const zero = +Object.keys(pes).sort(function (x, y) { return pes[y] - pes[x]; })[0];
+    barras.forEach(function (b) { if (Math.abs(+b.getAttribute('y') - zero) < 1 && +b.getAttribute('height') > 0 && Math.round(+b.getAttribute('y') + +b.getAttribute('height')) !== zero) b.classList.add('mv-desce'); });
+    const xs = barras.map(function (b) { return +b.getAttribute('x'); }).sort(function (x, y) { return x - y; });
+    barras.forEach(function (b) { b.style.setProperty('--i', xs.indexOf(+b.getAttribute('x'))); b.classList.add('mv-cresce'); todos.push(b); });
+  }
+  todos.push.apply(todos, marcar([].slice.call(tela.querySelectorAll('.pn-trilho > span')).slice(0, 24), 'mv-enche'));
+  // tiradas no fim, para não brigar com o redesenho seguinte
+  setTimeout(function () { todos.forEach(function (e) { e.classList.remove('mv-entra', 'mv-onda', 'mv-cresce', 'mv-desce', 'mv-enche'); }); }, Math.max(200, 1800 - ja));
+}
+/* O lançamento que acabou de nascer acende onde aparecer (lista do dia, extrato do Painel). */
+function movAcender(idNovo) {
+  const tela = document.getElementById('tela');
+  if (!tela) return;
+  tela.querySelectorAll('[data-ref="' + idNovo + '"]').forEach(function (e) {
+    e.classList.remove('mv-recem'); void e.offsetWidth; e.classList.add('mv-recem');
+  });
+  if (navigator.vibrate && !movCalmo()) { try { navigator.vibrate(12); } catch (e) { /* sem vibrar */ } }
+}
+if (typeof window !== 'undefined' && window.requestAnimationFrame) {
+  const desenharSemMovimento = desenhar;
+  desenhar = function () {
+    const antes = rotaDoMovimento;
+    const tAntes = movInteiro(document.querySelector('#tela .mv-heroi'));
+    const vAntes = movValor(tAntes);
+    desenharSemMovimento.apply(this, arguments);
+    const r = rota();
+    rotaDoMovimento = r;
+    const h = movHeroi();
+    const nNovo = movInteiro(h);
+    const chave = r === 'painel' && typeof pnPeriodo !== 'undefined' ? pnPeriodo + '|' + pnDesloca : '';
+    const mudouPeriodo = antes === r && r === 'painel' && chave !== movChavePainel;
+    movChavePainel = chave;
+    const andou = performance.now() - movEntrouEm;
+    if (antes !== r) {
+      movEntrar();
+      movRolar(nNovo, vAntes, movValor(nNovo));
+    } else if (mudouPeriodo) {
+      // outro período no Painel (Semana, Mês, Ano, setas): as barras crescem de novo; o número já rola pelo contarNumero
+      movEntrar(0, true);
+    } else if (andou < 1400) {
+      // a tela foi redesenhada no meio da onda (Configurações faz isso ao abrir): a onda continua de onde estava
+      movEntrar(andou);
+    } else if (lancouAgora && h && !h.classList.contains('he')) {
+      // lançou na mesma tela: o herói rola até o valor novo (no Painel quem rola é o contarNumero de sempre)
+      movRolar(nNovo, vAntes, movValor(nNovo));
+    }
+    if (lancouAgora) { const idNovo = lancouAgora; lancouAgora = null; movAcender(idNovo); }
+  };
+}
+/* A troca de tela (barra, voltar do celular): com View Transitions, o conteúdo velho sai para um lado,
+   o novo entra do outro, a pílula da aba desliza até a nova e o herói azul se transforma no da outra tela.
+   Sem a API, ou com "reduzir movimento", a troca é a de sempre. */
+function trocarDeTela() {
+  const de = rotaDoMovimento, para = rota();
+  if (!document.startViewTransition || movCalmo() || de === null || de === para) return desenhar();
+  const i = MOV_ORDEM.indexOf(de), j = MOV_ORDEM.indexOf(para);
+  const raiz = document.documentElement;
+  raiz.setAttribute('data-mv-dir', j >= i ? 'frente' : 'tras');
+  raiz.classList.add('mv-troca');
+  let vt;
+  try { vt = document.startViewTransition(function () { desenhar(); }); } catch (e) { raiz.classList.remove('mv-troca'); return desenhar(); }
+  // tocar outra aba antes de a troca acabar pula a troca anterior (AbortError): é esperado, não é erro
+  const nada = function () {};
+  if (vt.ready) vt.ready.catch(nada);
+  if (vt.updateCallbackDone) vt.updateCallbackDone.catch(nada);
+  vt.finished.catch(nada).then(function () { if (!document.documentElement.classList.contains('mv-troca') || rota() === para) raiz.classList.remove('mv-troca'); });
+}
+/* A luz que segue o mouse na borda do cartão (só no PC, com mouse de verdade). */
+if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  document.addEventListener('pointermove', function (ev) {
+    const b = ev.target && ev.target.closest ? ev.target.closest('#tela section.bloco') : null;
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    b.style.setProperty('--mx', (ev.clientX - r.left) + 'px');
+    b.style.setProperty('--my', (ev.clientY - r.top) + 'px');
+  }, { passive: true });
+}
+// a primeira pintura já aconteceu antes desta camada existir: o app abre em ondas também
+if (typeof document !== 'undefined' && document.getElementById && document.getElementById('tela')) {
+  try { rotaDoMovimento = rota(); movHeroi(); movEntrar(); } catch (e) { /* abre parado */ }
+}

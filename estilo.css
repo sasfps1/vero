@@ -3468,3 +3468,118 @@ html body #tela#tela .pv87 .ex-tot-sob b { font-size: 17px; font-weight: 800; }
   html body #tela#tela .pv87 .pv-graf { margin-top: 0; }
   html body #tela#tela .pv87 .pv-heroi { align-items: start; }
 }
+
+/* ── v88 · MOVIMENTO (prova de 14/12) ─────────────────────────────────────────────────────────
+   Só transform e opacity. Tudo dentro de "sem preferência por menos movimento": com "reduzir
+   movimento" no aparelho, nada disto existe. Curva única da casa: sai rápido, assenta devagar. */
+:root { --mv-curva: cubic-bezier(.2, .8, .2, 1); --mv-mola: cubic-bezier(.34, 1.36, .64, 1); }
+@media (prefers-reduced-motion: no-preference) {
+  /* chegada da tela: os cartões sobem em fila */
+  @keyframes mv-sobe { from { opacity: 0; transform: translateY(16px) scale(.985); } }
+  html body #tela section.mv-entra { animation: mv-sobe .56s var(--mv-curva) both; animation-delay: calc(var(--i, 0) * 55ms - var(--mv-ja, 0ms)); }
+  /* o calendário acende dia a dia */
+  @keyframes mv-pop { from { opacity: 0; transform: scale(.86); } }
+  html body #tela .cal button.d.mv-onda { animation: mv-pop .42s var(--mv-mola) both; animation-delay: calc(140ms + var(--i, 0) * 11ms - var(--mv-ja, 0ms)); }
+  /* as barras do gráfico crescem da linha do zero */
+  @keyframes mv-cresce { from { transform: scaleY(0); } }
+  html body #tela .pv-graf rect.mv-cresce { transform-box: fill-box; transform-origin: 50% 100%; animation: mv-cresce .7s var(--mv-curva) both; animation-delay: calc(160ms + var(--i, 0) * 30ms - var(--mv-ja, 0ms)); }
+  html body #tela .pv-graf rect.mv-cresce.mv-desce { transform-origin: 50% 0; }
+  /* as barras de "Para onde foi" enchem */
+  @keyframes mv-enche { from { transform: scaleX(0); } }
+  html body #tela .pn-trilho > span.mv-enche { transform-origin: 0 50%; animation: mv-enche .8s var(--mv-curva) both; animation-delay: calc(240ms + var(--i, 0) * 45ms - var(--mv-ja, 0ms)); }
+  /* o lançamento que acabou de nascer acende e apaga devagar */
+  @keyframes mv-acende { 0% { box-shadow: inset 0 0 0 1px rgba(var(--sinal-rgb), .9), 0 0 24px rgba(var(--sinal-rgb), .35); background-color: rgba(var(--sinal-rgb), .22); } 100% { box-shadow: inset 0 0 0 1px rgba(var(--sinal-rgb), 0), 0 0 0 rgba(var(--sinal-rgb), 0); } }
+  html body #tela .mv-recem { animation: mv-acende 1.8s ease-out both; border-radius: 12px; }
+  /* o toque: tudo afunda um pouco e volta com mola */
+  html body #tela button, html body nav.barra a, html body nav.barra button, html body .lancar-topo, html body .lancar-centro { transition: transform .16s var(--mv-mola); }
+  html body #tela button:active, html body nav.barra a:active, html body nav.barra button:active, html body .lancar-topo:active, html body .lancar-centro:active { transform: scale(.96); transition-duration: .06s; }
+
+  /* a troca de tela (View Transitions): só existe enquanto a troca acontece */
+  html.mv-troca #tela { view-transition-name: tela; }
+  html.mv-troca nav.barra a.activo { view-transition-name: aba-ativa; }
+  /* a barra tem nome próprio para ficar por cima da tela que desliza: sem ele, no celular a foto da tela
+     cobria a barra de baixo durante a troca e só a pílula ficava a boiar (visto no filme, 14/12) */
+  html.mv-troca nav.barra { view-transition-name: barra; }
+  ::view-transition-group(barra), ::view-transition-new(barra) { animation: none; }
+  ::view-transition-old(barra) { display: none; }
+  html.mv-troca #tela .mv-heroi { view-transition-name: heroi; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+  @keyframes mv-sai-esq { to { opacity: 0; transform: translateX(-28px); } }
+  @keyframes mv-sai-dir { to { opacity: 0; transform: translateX(28px); } }
+  @keyframes mv-vem-dir { from { opacity: 0; transform: translateX(36px); } }
+  @keyframes mv-vem-esq { from { opacity: 0; transform: translateX(-36px); } }
+  ::view-transition-old(tela) { animation: mv-sai-esq .2s cubic-bezier(.4, 0, 1, 1) both; }
+  ::view-transition-new(tela) { animation: mv-vem-dir .42s var(--mv-curva) both; }
+  html[data-mv-dir="tras"]::view-transition-old(tela) { animation-name: mv-sai-dir; }
+  html[data-mv-dir="tras"]::view-transition-new(tela) { animation-name: mv-vem-esq; }
+  /* a pílula da aba desliza; o herói muda de tamanho sem esticar o texto */
+  ::view-transition-group(aba-ativa) { animation-duration: .42s; animation-timing-function: var(--mv-mola); }
+  ::view-transition-group(heroi) { animation-duration: .5s; animation-timing-function: var(--mv-curva); }
+  ::view-transition-image-pair(heroi) { overflow: clip; border-radius: 24px; }
+  ::view-transition-old(heroi), ::view-transition-new(heroi) { height: 100%; width: auto; object-fit: none; object-position: left top; }
+  ::view-transition-old(heroi) { animation: mv-some .2s ease-in both; }
+  ::view-transition-new(heroi) { animation: mv-surge .4s .08s var(--mv-curva) both; }
+  @keyframes mv-some { to { opacity: 0; } }
+  @keyframes mv-surge { from { opacity: 0; } }
+}
+/* a luz que segue o mouse na borda do cartão: só no PC, com mouse. Usa só o ::after (o ::before é o grão do cartão) */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html body #tela section.bloco:not(.he)::after {
+    content: ""; display: block !important; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 1;
+    background: radial-gradient(280px circle at var(--mx, -999px) var(--my, -999px), rgba(var(--sinal-rgb), .75), rgba(var(--sinal-rgb), .12) 45%, transparent 70%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0; transition: opacity .3s ease;
+  }
+  html body #tela section.bloco:not(.he):hover::after { opacity: 1; }
+}
+
+/* v88 · CONSERTO achado ao filmar (14/12): no PC a folha é centrada com translate(-50%, -50%), e a
+   animação de entrada terminava em "transform: none" (com fill both), o que apagava a centragem: a folha
+   abria a partir do meio da tela, cortada embaixo. Vinha desde a v6x; as provas não viam porque o Chrome
+   invisível vem com "reduzir movimento" ligado. No PC a entrada agora sobe 12px até ao centro. */
+@media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .folha:not([hidden]) { animation-name: folha-entra-pc; }
+  @keyframes folha-entra-pc { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); } to { opacity: 1; transform: translate(-50%, -50%); } }
+}
+
+/* ═══ v89 · OS NÚMEROS (18/12) ═══════════════════════════════════════════════════════════════════════
+   1) "Na carteira agora" no herói: o dinheiro de verdade, ao lado do resultado do período.
+   2) A conta paga ganha o verde-musgo que ele pediu ("letra branca e um verde-musgo de pago antecipado").
+   3) O botão de Configurações claro, como ele pediu. */
+:root { --musgo: #5E7F45; --musgo-claro: #9CBF7C; }
+
+.v2-carteira { display: flex; align-items: center; gap: var(--u2); width: 100%; margin-top: var(--u2); padding: var(--u2) var(--u3);
+  border: 0; border-radius: var(--raio-peca); background: var(--v2-pilula); color: var(--v2-texto-2); font: inherit; font-size: var(--letra-corpo); text-align: left; cursor: pointer; }
+.v2-carteira svg.traco { width: 18px; height: 18px; flex: none; opacity: .85; }
+.v2-carteira span { flex: 1; min-width: 0; }
+.v2-carteira small { color: var(--v2-texto-3); font-size: var(--letra-legenda); }
+.v2-carteira b { font-weight: 700; color: var(--v2-texto); white-space: nowrap; }
+.v2-carteira.vazia b { font-size: var(--letra-legenda); padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px currentColor; }
+.v3-heroi .v2-carteira { background: rgba(255,255,255,.07); color: inherit; }
+.v3-heroi .v2-carteira b, .v3-heroi .v2-carteira small { color: inherit; }
+.v3-heroi .v2-carteira small { opacity: .7; }
+
+.dia-contas-v89 { display: flex; flex-direction: column; gap: 6px; margin: var(--u1) 0 var(--u3); }
+.dia-contas-v89 > .rotulo { font-size: var(--letra-legenda); color: var(--on-surface-muted); }
+.dia-conta { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "ic nome valor" "ic quando quando"; column-gap: 10px; align-items: center;
+  padding: 10px 12px; border-radius: 12px; background: rgba(var(--t3-rgb, 140,150,170), .10); }
+.dia-conta svg.traco { grid-area: ic; width: 18px; height: 18px; }
+.dia-conta b { grid-area: nome; font-weight: 700; }
+.dia-conta span { grid-area: valor; font-weight: 700; white-space: nowrap; }
+.dia-conta small { grid-area: quando; font-size: var(--letra-legenda); color: var(--on-surface-muted); }
+.dia-conta:not(.paga) { grid-template-areas: "nome nome valor" "quando quando quando"; }
+.dia-conta.paga { background: rgba(94, 127, 69, .16); box-shadow: inset 0 0 0 1px rgba(156, 191, 124, .35); }
+.dia-conta.paga svg.traco, .dia-conta.paga small { color: var(--musgo-claro); }
+:root[data-tema="claro"] .dia-conta.paga svg.traco, :root[data-tema="claro"] .dia-conta.paga small { color: var(--musgo); }
+:root:not([data-tema="claro"]) .dia-conta.paga b, :root:not([data-tema="claro"]) .dia-conta.paga span { color: #FFFFFF; }
+/* no calendário do PC, a conta paga deixa de ficar apagada: verde-musgo, como na folha do dia */
+.cal-conta.paga { color: var(--musgo-claro) !important; border-color: rgba(156, 191, 124, .45) !important; background: rgba(94, 127, 69, .14) !important; }
+:root[data-tema="claro"] .cal-conta.paga { color: var(--musgo) !important; }
+
+/* a regra do vidro escuro (:root:not([data-tema="claro"]) .icone-topo, com !important) pesa (0,3,0): esta pesa mais */
+:root body header.topo a.icone-topo.icone-topo { background: #F2EBD2 !important; color: #0B1430 !important; box-shadow: none !important; }
+:root[data-tema="claro"] body header.topo a.icone-topo.icone-topo { background: #FFFFFF !important; box-shadow: inset 0 0 0 1px rgba(11,20,48,.14) !important; }
+/* no PC a engrenagem é a da barra (a.so-rail), não a do topo do celular */
+:root body nav.barra a.so-rail.so-rail { background: #F2EBD2 !important; color: #0B1430 !important; border-color: transparent !important; }
+:root[data-tema="claro"] body nav.barra a.so-rail.so-rail { background: #FFFFFF !important; box-shadow: inset 0 0 0 1px rgba(11,20,48,.14) !important; }
