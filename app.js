@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 89;
+const VERSAO = 92;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1492,19 +1492,83 @@ function cartaoSeuDia(hora) {
   const d = diaParaFechar(hora);
   if (!d || (S.config.diasFechados && S.config.diasFechados[d])) return '';
   const r = resumoEntre(d, d), ficou = r.resultado;
-  return '<section class="bloco seu-dia" aria-label="Seu dia">' +
-    '<div class="seu-dia-cab"><span class="rotulo">Seu dia</span><b>' + (d === hoje() ? 'de hoje' : 'de ontem') + '</b></div>' +
-    '<div class="seu-dia-trio">' +
+  /* v91 · O CÉREBRO DO VERO, fatia 1 (18/12, ordem dele: a faixa é o lugar onde o Vero pergunta).
+     O trio Entrou/Saiu/Sobrou só aparece quando o herói NÃO está mostrando o mesmo dia (vista Mês ou outro
+     dia, e "de ontem" na madrugada): na vista Hoje ele repetia os três números do "Sobrou hoje" (juiz de fora). */
+  const repete = inicioVista === 'hoje' && d === hoje();
+  const trio = repete ? '' : '<div class="seu-dia-trio">' +
       '<div><span>Entrou</span><b>' + dinheiro(r.entradas) + '</b></div>' +
       '<div><span>Saiu</span><b>' + dinheiro(r.saidas) + '</b></div>' +
       '<div><span>Sobrou</span><b>' + comSinal(ficou) + '</b></div>' +
-    '</div>' +
-    '<p class="seu-dia-sub">Se estiver certo, feche. Se faltou algo, é só lançar.</p>' +
+    '</div>';
+  return '<section class="bloco seu-dia pergunta-do-dia" aria-label="Pergunta do dia">' +
+    cabecaDaPergunta(d === hoje() ? 'Fechando o dia' : 'O dia de ontem', '1 toque') +
+    '<p class="seu-dia-pergunta">' + (d === hoje() ? 'Seu dia de hoje está todo lançado?' : 'O dia de ontem ficou todo lançado?') + '</p>' +
+    trio +
     '<div class="seu-dia-botoes">' +
-      '<button class="btn primario" data-acao="dia-certo" data-ref="' + d + '">Está certo</button>' +
+      '<button class="btn contorno" data-acao="dia-certo" data-ref="' + d + '">Está certo</button>' +
       '<button class="btn contorno" data-acao="dia-faltou" data-ref="' + d + '">Faltou algo</button>' +
     '</div></section>';
 }
+/* v91 · AS PERGUNTAS DE APRENDER (fatia 1 do cérebro). Regra do plano (casa/_propostas/2026-12-18-cerebro-do-vero/PLANO.md):
+   no máximo UMA por dia, só quando o app tem dúvida de verdade, e só se a resposta muda algo que a pessoa vê.
+   "Agora não" adia aquela pergunta 3 dias e encerra as perguntas de hoje. A pergunta da madrugada continua na
+   folha de lançar, de madrugada: ali é a hora em que ela importa (pergunta no momento, não depois). */
+const PERGUNTA_ADIA_DIAS = 3;
+function perguntaJaFeitaHoje() { return S.config.perguntouEm === hoje(); }
+function perguntaAdiada(chave) { const a = (S.config.perguntaAdiada || {})[chave]; return !!a && a > hoje(); }
+function marcarPerguntaRespondida() { S.config.perguntouEm = hoje(); S.config.respostasCerebro = (S.config.respostasCerebro || 0) + 1; }
+/* v92 (18/12, ordem dele: "quem entra não sabe quem é o Vero... nos primeiros meses a mensagem deve nutrir a
+   consciência de que, respondendo, o app aprende sobre ela; depois passa para o que faz sentido na situação").
+   Fase de aprender: 14 dias desde que o cérebro chegou a este aparelho, ou 5 respostas, o que vier primeiro.
+   Quem já usava o app começa a fase no dia da atualização: o cérebro é novo para ele também. */
+const APRENDE_DIAS = 14, APRENDE_RESPOSTAS = 5;
+function faseDeAprender() {
+  if (!S.config.aprendeDesde) S.config.aprendeDesde = hoje();
+  return somaDias(S.config.aprendeDesde, APRENDE_DIAS) > hoje() && (S.config.respostasCerebro || 0) < APRENDE_RESPOSTAS;
+}
+function cabecaDaPergunta(situacao, detalhe) {
+  return faseDeAprender()
+    ? '<div class="seu-dia-cab"><span class="rotulo">Aprendendo sua rotina</span><b>cada resposta ajusta o Vero a você</b></div>'
+    : '<div class="seu-dia-cab"><span class="rotulo">' + situacao + '</span><b>' + detalhe + '</b></div>';
+}
+function candidatasDeAprender() {
+  const out = [];
+  const s = sugestoesDeRepeticao()[0];
+  if (s) out.push({ chave: 'rep:' + s.chave, rotulo: 'Gasto que se repete', texto: esc(s.nome) + ' aparece todo mês, perto do dia ' + s.dia + ', por volta de ' + semQuebra(dinheiro(s.centavos)) + '. Virar conta, para o Vero já contar com ele?',
+    sim: ['repete-sim', s.chave, 'Sim, virar conta'], nao: ['repete-nao', s.chave, 'Não'] });
+  if (!S.config.custoTrabalho && padraoCustoDeTrabalho().tem) out.push({ chave: 'custo-trabalho', rotulo: 'Custo do trabalho', texto: 'Seus gastos com transporte parecem custo do seu trabalho. Separar assim no Painel?',
+    sim: ['custo-trabalho', 'sim', 'Sim, separar'], nao: ['custo-trabalho', 'nao', 'Não'] });
+  return out.filter(function (q) { return !perguntaAdiada(q.chave); });
+}
+function perguntaDeAprender() {
+  if (perguntaJaFeitaHoje()) return '';
+  const q = candidatasDeAprender()[0];
+  if (!q) return '';
+  return '<section class="bloco seu-dia pergunta-do-dia aprender" aria-label="Pergunta do dia" data-pergunta="' + esc(q.chave) + '">' +
+    cabecaDaPergunta(q.rotulo, '1 toque') +
+    '<p class="seu-dia-pergunta">' + q.texto + '</p>' +
+    '<div class="seu-dia-botoes tres">' +
+      '<button class="btn contorno forte" data-acao="' + q.sim[0] + '" data-ref="' + esc(q.sim[1]) + '">' + q.sim[2] + '</button>' +
+      '<button class="btn contorno" data-acao="' + q.nao[0] + '" data-ref="' + esc(q.nao[1]) + '">' + q.nao[2] + '</button>' +
+      '<button class="btn texto" data-acao="pergunta-adiar" data-ref="' + esc(q.chave) + '">Agora não</button>' +
+    '</div></section>';
+}
+function adiarPergunta(chave) {
+  const antes = JSON.stringify({ a: S.config.perguntaAdiada || null, p: S.config.perguntouEm || null });
+  S.config.perguntaAdiada = Object.assign({}, S.config.perguntaAdiada || {});
+  S.config.perguntaAdiada[chave] = somaDias(hoje(), PERGUNTA_ADIA_DIAS);
+  marcarPerguntaRespondida(); guardar(); desenhar();
+  oferecerDesfazer('Pergunto de novo daqui a ' + PERGUNTA_ADIA_DIAS + ' dias', function () {
+    const a = JSON.parse(antes);
+    if (a.a) S.config.perguntaAdiada = a.a; else delete S.config.perguntaAdiada;
+    if (a.p) S.config.perguntouEm = a.p; else delete S.config.perguntouEm;
+    guardar(); desenhar();
+  });
+}
+/** O lugar da pergunta: um cartão por vez. O dia (de noite) primeiro; depois a revisão da semana ou do mês;
+    depois a pergunta de aprender. Nada a perguntar: o lugar some. */
+function lugarDaPergunta() { return cartaoSeuDia() || cartaoRevisao() || perguntaDeAprender(); }
 /** Só o aparelho: S.config não sai para o banco. */
 function fecharDia(d) {
   if (!S.config.diasFechados) S.config.diasFechados = {};
@@ -1752,7 +1816,7 @@ function inicioV2(n, p, r, ficou, pctFicou, est, abas, pode, pulso) {
     heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) +
     linhaReserva(n) +
     // v79: a Leitura do Vero saiu (ordem dele) e a faixa da agenda subiu para dentro do herói (avisoHojeAmanha).
-    (cartaoSeuDia() || cartaoRevisao()) +   // v82 (L2.5): o dia primeiro; fechado o dia, a semana ou o mês
+    lugarDaPergunta() +   // v91: o lugar da pergunta (o dia, a revisão, ou uma pergunta de aprender)
     oDeSempreV2() +
     listaV2(p) +
     secaoParaOndeTiles(p) +
@@ -1824,7 +1888,7 @@ function inicioPCv3(n, p, r, ficou, est, abas, pode, pulso) {
     '<div class="v3-esq">' + '<div class="v3-esq-topo">' + heroiPCv3(n, p, r, ficou, est, pode, pulso) + linhaReserva(n) + '</div>' +
       '<section class="bloco v3-hoje">' + oDeSempreV2() + listaV2(p) + '</section>' +
       cartaoContas(n) + '</div>' +
-    '<div class="v3-dir">' + '<div class="v3-cal-pilha">' + (cartaoSeuDia() || cartaoRevisao()) + calendarioDoMes(true) + '</div>' + conversaCartao() + '</div>' +
+    '<div class="v3-dir">' + '<div class="v3-cal-pilha">' + lugarDaPergunta() + calendarioDoMes(true) + '</div>' + conversaCartao() + '</div>' +
   '</div>';
 }
 
@@ -2735,16 +2799,8 @@ function custoDeTrabalhoPainel(g) {
   if (!t || !t.centavos || !g.total) return '';
   const resp = S.config.custoTrabalho;
   if (resp === 'nao') return '';
-  if (resp !== 'sim') {
-    if (!padraoCustoDeTrabalho().tem) return '';
-    // a pergunta, no lugar da caixa, até a pessoa responder
-    return '<div class="pn-trabalho-pergunta" role="group" aria-label="Custo de trabalho">' +
-      '<p>Seus gastos com transporte parecem custo do seu trabalho. Separar assim?</p>' +
-      '<div class="pn-trabalho-botoes">' +
-        '<button type="button" class="btn primario" data-acao="custo-trabalho" data-ref="sim">Sim, separar</button>' +
-        '<button type="button" class="btn contorno" data-acao="custo-trabalho" data-ref="nao">Não</button>' +
-      '</div></div>';
-  }
+  // v91: a pergunta mudou para o lugar da pergunta, no Início (uma por dia). Aqui fica só a caixa, depois do Sim.
+  if (resp !== 'sim') return '';
   return '<p class="pn-trabalho"><span>Custo de trabalho <small>· transporte, gasolina e manutenção</small></span><b>' + dinheiro(t.centavos) +
     '</b><small>' + Math.round(t.centavos * 100 / g.total) + '% do que saiu</small></p>';
 }
@@ -6168,6 +6224,7 @@ function cartaoSugestao() {
 function responderRepeticao(chave, sim) {
   const s = sugestoesDeRepeticao().find(function (x) { return x.chave === chave; });
   if (!s) return;
+  marcarPerguntaRespondida();   // v91: respondeu, acabou a pergunta de hoje (o Desfazer não devolve a vez)
   if (!sim) return comDesfazerAqui('Não vou perguntar de novo.', function () { S.config.repeteNao = (S.config.repeteNao || []).concat([chave]); guardar(); });
   // O deste mês já foi lançado: a conta começa no mês que vem (senão contava duas vezes no Sobrou).
   const mes = mesDe(hoje());
@@ -6665,7 +6722,7 @@ document.addEventListener('click', function (ev) {
     case 'custo-trabalho': {
       if (ref !== 'sim' && ref !== 'nao') return;
       const antes = S.config.custoTrabalho;
-      S.config.custoTrabalho = ref; guardar(); desenhar();
+      S.config.custoTrabalho = ref; marcarPerguntaRespondida(); guardar(); desenhar();
       return oferecerDesfazer(ref === 'sim' ? 'Transporte separado como custo de trabalho' : 'Certo, não pergunto de novo', function () {
         if (antes === undefined) delete S.config.custoTrabalho; else S.config.custoTrabalho = antes;
         guardar(); desenhar();
@@ -6756,6 +6813,7 @@ document.addEventListener('click', function (ev) {
       definirReserva(ref);
       return desenhar();
     case 'dia-certo':       return fecharDia(ref);
+    case 'pergunta-adiar':  return adiarPergunta(ref);
     case 'dia-faltou':      return lancarNoDia(ref);
     case 'folga':
       definirFolga(ref);
@@ -7236,3 +7294,7 @@ if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(ho
 if (typeof document !== 'undefined' && document.getElementById && document.getElementById('tela')) {
   try { rotaDoMovimento = rota(); movHeroi(); movEntrar(); } catch (e) { /* abre parado */ }
 }
+
+/* v92 (manual da marca, 18/12): o prumo do "Sobrou hoje" e o lugar da pergunta se movem só ao abrir o app;
+   depois o corpo ganha "assentou" e o redesenho de cada toque não repete o movimento. */
+setTimeout(function () { document.body && document.body.classList.add('assentou'); }, 2500);
