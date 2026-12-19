@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 97;
+const VERSAO = 99;
 let soMemoria = false;
 
 const VAZIO = {
@@ -803,10 +803,6 @@ const FAMILIA_DA_CATEGORIA = {
   'Moradia': 'casa', 'Contas fixas': 'casa', 'Alimentação': 'comida', 'Mercado': 'comida',
   'Transporte': 'transporte', 'Saúde': 'cuidado', 'Filhos': 'cuidado', 'Educação': 'cuidado'
 };
-const FAMILIAS = [
-  ['entra', 'Entrou'], ['casa', 'Casa e contas'], ['comida', 'Comida'],
-  ['transporte', 'Transporte'], ['cuidado', 'Saúde, filhos e escola']
-];
 function familiaDe(nome, tipo) {
   if (tipo === 'entrada' || CAT_ENTRADA.includes(nome)) return 'entra';
   if (FAMILIA_DA_CATEGORIA[nome]) return FAMILIA_DA_CATEGORIA[nome];
@@ -1028,9 +1024,9 @@ function aplicarTema() {
   const mudou = raiz.dataset.tema !== novo;
   raiz.dataset.tema = novo;
   const meta = document.querySelector('meta[name="theme-color"]');
-  // v56: o chão do v2 é um só (#060B19) de dia e de noite; a noite só baixa o texto.
+  // v56: o chão do v2 é um só (#0B0B0C) de dia e de noite; a noite só baixa o texto.
   // v60: dia creme, noite azul quase preto: a barra do celular acompanha o chão
-  if (meta) meta.setAttribute('content', novo === 'claro' ? '#F2EBD2' : '#060B19');
+  if (meta) meta.setAttribute('content', novo === 'claro' ? '#F6F7F8' : '#050506');
   const t = novo;
   const b = document.getElementById('botao-tema');
   if (b) {
@@ -1500,7 +1496,7 @@ function cartaoSeuDia(hora) {
   const trio = repete ? '' : '<div class="seu-dia-trio">' +
       '<div><span>Entrou</span><b>' + dinheiro(r.entradas) + '</b></div>' +
       '<div><span>Saiu</span><b>' + dinheiro(r.saidas) + '</b></div>' +
-      '<div><span>Sobrou</span><b>' + comSinal(ficou) + '</b></div>' +
+      '<div><span>Sobrou</span><b' + (ficou < 0 ? ' class="neg"' : '') + '>' + comSinal(ficou) + '</b></div>' +
     '</div>';
   return '<section class="bloco seu-dia pergunta-do-dia" aria-label="Pergunta do dia">' +
     cabecaDaPergunta(d === hoje() ? 'Fechando o dia' : 'O dia de ontem', '1 toque') +
@@ -4245,10 +4241,9 @@ function ajustesCategorias() {
   const linhas = S.categorias.slice().sort().map(function (c) {
     return linhaAjuste(esc(c), '', botao('editar-categoria', esc(c), 'Editar'));
   }).join('');
-  // A legenda das cores (10/11): é aqui que ele aprende que azul é casa e damasco é comida.
-  const legenda = '<p class="frase" style="margin-top:4px">Cada família de gasto tem uma cor, para achar na lista de relance:</p>' +
-    '<div class="legenda-cor">' + FAMILIAS.map(function (f) { return '<span><svg class="cor-' + f[0] + '" aria-hidden="true"></svg>' + f[1] + '</span>'; }).join('') +
-    '<span><svg aria-hidden="true" style="background:rgba(var(--tinta-rgb),.12)"></svg>O resto</span></div>';
+  // v99: gasto não tem cor por família; a legenda ensina as três cores que valem no app inteiro.
+  const legenda = '<p class="frase" style="margin-top:4px">O desenho mostra a categoria. A cor mostra outra coisa:</p>' +
+    '<div class="legenda-cor">' + [['entrou', 'Entrou'], ['gasto', 'Gasto'], ['alerta', 'Pede atenção']].map(function (f) { return '<span><svg class="lc-' + f[0] + '" aria-hidden="true"></svg>' + f[1] + '</span>'; }).join('') + '</div>';
   return blocoAjuste('Suas categorias', legenda +
     (linhas || '<p class="frase">Nenhuma ainda. As categorias padrão, como Mercado e Moradia, estão sempre disponíveis.</p>') +
     '<div style="margin-top:10px">' + botao('nova-categoria', '', 'Nova categoria') + '</div>');
@@ -6569,12 +6564,12 @@ function cartaoRevisao() {
     '<div class="seu-dia-trio">' +
       '<div><span>Entrou</span><b>' + dinheiro(x.entrou) + '</b>' + quandoEntrou(rv, x.entrou) + '</div>' +
       '<div><span>Saiu</span><b>' + dinheiro(x.saiu) + '</b></div>' +
-      '<div><span>Sobrou</span><b>' + comSinal(x.sobrou) + '</b></div>' +
+      '<div><span>Sobrou</span><b' + (x.sobrou < 0 ? ' class="neg"' : '') + '>' + comSinal(x.sobrou) + '</b></div>' +
     '</div>' +
     '<p class="seu-dia-sub">' + (x.subiu ? esc(x.subiu.nome) + ' subiu ' + semQuebra(dinheiro(x.subiu.dif)) + ' em relação ' + esc(nomeAntes) + '.'
       : 'Nenhuma categoria subiu em relação ' + esc(nomeAntes) + '.') + '</p>' +
     (mostra.length ? '<div class="rev-vem"><span class="rotulo">O que vem</span>' + mostra.map(function (it) {
-      return '<p class="rev-vem-linha"><span class="rev-vem-nome">' + esc(dataCurta(it.data) + ' · ' + it.texto) + '</span><b class="sem-quebra">' + it.sinal + ' ' + dinheiro(it.centavos) + '</b></p>';
+      return '<p class="rev-vem-linha' + (it.sinal === '+' ? ' vem-mais' : '') + '"><span class="rev-vem-nome">' + esc(dataCurta(it.data) + ' · ' + it.texto) + '</span><b class="sem-quebra">' + it.sinal + ' ' + dinheiro(it.centavos) + '</b></p>';
     }).join('') + (vem.length > 3 ? '<p class="rev-vem-mais">e mais ' + (vem.length - 3) + '</p>' : '') + '</div>' : '') +
     '<p class="seu-dia-sub">Faltou lançar algo?</p>' +
     '<div class="seu-dia-botoes">' +

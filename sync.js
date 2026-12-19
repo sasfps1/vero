@@ -677,7 +677,7 @@
         const d = Math.hypot(L.mx - px, L.my - py);
         if (d < raio) boost = (1 - d / raio) * f * 0.55;
       }
-      ctx.strokeStyle = 'rgba(242,235,210,' + (L.base + boost).toFixed(3) + ')';
+      ctx.strokeStyle = 'rgba(242, 242, 243,' + (L.base + boost).toFixed(3) + ')';
       ctx.lineWidth = 1 + boost * 0.7;
       ctx.beginPath();
       ctx.moveTo(R.nos[L.a].x, R.nos[L.a].y);
@@ -690,7 +690,7 @@
         const d = Math.hypot(N.x - px, N.y - py);
         if (d < raio) b2 = (1 - d / raio) * f;
       }
-      ctx.fillStyle = 'rgba(242,235,210,' + (0.34 + b2 * 0.5).toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(242, 242, 243,' + (0.34 + b2 * 0.5).toFixed(3) + ')';
       ctx.beginPath();
       ctx.arc(N.x, N.y, N.r + b2 * 1.6, 0, Math.PI * 2);
       ctx.fill();

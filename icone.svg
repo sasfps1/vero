@@ -2,7 +2,7 @@
   <!-- O icone do Vero original: o anel aberto da logo SAS com o V dentro.
        O miolo fica dentro dos 80% centrais para o Android poder recortar em
        mascara sem comer a forma. -->
-  <rect width="512" height="512" fill="#4E2A17"/>
-  <circle cx="256" cy="256" r="176" fill="none" stroke="#F6EEDF" stroke-width="16" stroke-dasharray="497.6 55.3" stroke-dashoffset="525.25"/>
-  <path d="M180 178 L256 346 L332 178" fill="none" stroke="#D9A26B" stroke-width="30" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <rect width="512" height="512" fill="#05113B"/>
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-dasharray="497.6 55.3" stroke-dashoffset="525.25"/>
+  <path d="M180 178 L256 346 L332 178" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linejoin="miter" stroke-miterlimit="10"/>
 </svg>

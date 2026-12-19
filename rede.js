@@ -15,7 +15,7 @@
   const reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CEL = 136, LIGA = 136 * 1.35, RAIO = 260;
   // A tinta vem do tema (creme à noite, navy de dia): lida a cada desenho.
-  let TINTA = '242,235,210';
+  let TINTA = '239,230,214';
   // v60 (19/11, ele: "as conexões neurais no fundo"): o chão sobe um degrau para a rede SE VER em repouso,
   // sem virar papel de parede (só nas margens e vãos; os cartões cobrem o resto).
   const C = { aNoMin: 0.13, aLigMin: 0.08, aNo: 0.36, aLig: 0.19 };
@@ -58,7 +58,7 @@
   function desenhar() {
     pedido = 0;
     const css = getComputedStyle(document.documentElement);
-    TINTA = (css.getPropertyValue('--rede-rgb') || css.getPropertyValue('--tinta-rgb') || '242,235,210').trim();
+    TINTA = (css.getPropertyValue('--rede-rgb') || css.getPropertyValue('--tinta-rgb') || '239,230,214').trim();
     ctx.clearRect(0, 0, larg, alt);
     ctx.lineWidth = 1;
     for (let a = 0; a < nos.length; a++) {
