@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 95;
+const VERSAO = 96;
 let soMemoria = false;
 
 const VAZIO = {
@@ -622,7 +622,7 @@ function rota() {
   const r = (location.hash || '#/inicio').replace('#/', '');
   // v80 (02/12, decisão dele): Gastos fundiu no Painel. O endereço velho (#/gastos) abre o Painel.
   if (r === 'gastos') return 'painel';
-  return ['inicio', 'painel', 'contas', 'pessoas', 'ajustes'].includes(r) ? r : 'inicio';
+  return ['inicio', 'painel', 'contas', 'pessoas', 'ajustes', 'sabe'].includes(r) ? r : 'inicio';
 }
 
 /* PARA ONDE FOI O DINHEIRO.
@@ -1073,14 +1073,14 @@ function desenhar() {
   });
   // v56 (Início v2): "Boa tarde, SAS" e, por baixo, "terça, 17 de novembro".
   const quem = haContas() ? nomeDaVaga(minhaVaga()) : '';
-  document.getElementById('topo-titulo').textContent = r === 'inicio' ? saudacao() + (quem ? ', ' + quem : '') : r === 'ajustes' ? 'Configurações' : r === 'pessoas' ? nomeDaAbaCasa() : r[0].toUpperCase() + r.slice(1);
+  document.getElementById('topo-titulo').textContent = r === 'inicio' ? saudacao() + (quem ? ', ' + quem : '') : r === 'ajustes' ? 'Configurações' : r === 'sabe' ? 'O que o Vero sabe' : r === 'pessoas' ? nomeDaAbaCasa() : r[0].toUpperCase() + r.slice(1);
   // v81 (L1.5): a aba se chama "Casa" para quem divide e "Pessoas" para quem usa só (resposta do primeiro uso)
   const abaCasa = document.querySelector('nav.barra a[data-rota="pessoas"]');
   if (abaCasa && abaCasa.lastChild && abaCasa.lastChild.nodeType === 3) abaCasa.lastChild.nodeValue = nomeDaAbaCasa();
   document.getElementById('topo-mes').textContent = r === 'inicio' ? dataDoTopo() : 'Dia ' + diaDe(hoje()) + ' de ' + MESES[Number(n.mes.slice(5, 7)) - 1];
   document.body.classList.toggle('rota-inicio', r === 'inicio');
   // Configurações não mudam de uma conta para a outra: lá o botão só confundiria.
-  document.getElementById('seletor-conta').hidden = !haContas() || r === 'ajustes';
+  document.getElementById('seletor-conta').hidden = !haContas() || r === 'ajustes' || r === 'sabe';
   document.getElementById('seletor-nome').textContent = nomeDaVista();
   document.querySelectorAll('nav.barra a').forEach(function (a) {
     a.classList.toggle('activo', a.dataset.rota === r);
@@ -1099,6 +1099,7 @@ function desenhar() {
     : r === 'contas' ? telaContas(n)
     : r === 'pessoas' ? telaPessoas(n)
     : r === 'ajustes' ? telaAjustes(n)
+    : r === 'sabe' ? telaSabe()
     : telaInicio(n);
   // Só volta ao topo ao mudar de tela: corrigir um lançamento no meio da lista
   // não pode atirá-lo para o início.
@@ -1529,7 +1530,7 @@ function faseDeAprender() {
 }
 function cabecaDaPergunta(situacao, detalhe) {
   return faseDeAprender()
-    ? '<div class="seu-dia-cab"><span class="rotulo">Aprendendo sua rotina</span><b>cada resposta ajusta o Vero a você</b></div>'
+    ? '<div class="seu-dia-cab"><span class="rotulo">Aprendendo sua rotina</span><a class="seu-dia-sabe" href="#/sabe">cada resposta ajusta o Vero a você ›</a></div>'
     : '<div class="seu-dia-cab"><span class="rotulo">' + situacao + '</span><b>' + detalhe + '</b></div>';
 }
 /* ── v95 · F2 · O BANCO DE PERGUNTAS (18/12, plano do cérebro). Cada pergunta nasce de um SINAL no que a pessoa
@@ -4275,10 +4276,106 @@ function ajustesAparelho() {
     linhaAjuste('Versão ' + VERSAO, 'A versão nova costuma chegar sozinha.', botao('atualizar', '', 'Atualizar')));
 }
 
+/* ── v96 · F3 · "O QUE O VERO SABE DE VOCÊ" (18/12, RASCUNHO para ele decidir: tela nova é estrutura).
+   Três camadas, como no manual da marca: FATOS (o que você disse), HÁBITOS (o que ele viu no uso) e JEITO NO MÊS
+   APERTADO (só com prova: pelo menos 2 meses completos de uso). Cada item diz de onde veio. O que foi resposta
+   tem "Esquecer" (com Desfazer), e a pergunta pode voltar. O que ele aprende sozinho diz isso e não tem botão.
+   Lê só o que já existe; o que guarda (S.config) fica no aparelho. */
+const NOME_RECEBE = { dia: 'Você recebe por dia trabalhado', semana: 'Você recebe toda semana', quinzena: 'Você recebe de 15 em 15 dias', mes: 'Você recebe uma vez por mês', varia: 'O dia em que você recebe varia' };
+function nomeDaChave(k) { return String(k || '').replace(/^[nc]:/, '').replace(/^\w/, function (x) { return x.toUpperCase(); }); }
+function horaDeLancar() {
+  const d30 = somaDias(hoje(), -30), por = {};
+  let n = 0;
+  S.lancamentos.forEach(function (l) { if (l.em > 1e12 && l.data >= d30) { const h = new Date(l.em).getHours(); por[h] = (por[h] || 0) + 1; n++; } });
+  if (n < 10) return null;
+  const h = Object.keys(por).sort(function (a, b) { return por[b] - por[a]; })[0];
+  return por[h] / n >= 0.25 ? Number(h) : null;
+}
+function mesesApertados() {
+  const ls = lancamentosVistos(); if (!ls.length) return null;
+  let primeiro = ls[0].data; ls.forEach(function (l) { if (l.data < primeiro) primeiro = l.data; });
+  const meses = []; let m = mesSeguinte(mesDe(primeiro));
+  while (m < mesDe(hoje()) && meses.length < 12) { meses.push(m); m = mesSeguinte(m); }
+  if (meses.length < 2) return { completos: meses.length };
+  const r = meses.map(function (mm) { const x = resumoEntre(mm + '-01', mm + '-' + p2(diasNoMes(mm))); return { mes: mm, aperto: x.saidas > x.entradas }; });
+  const ap = r.filter(function (x) { return x.aperto; }).map(function (x) { return x.mes; });
+  let fim = null;
+  if (ap.length) {
+    let a = 0, b = 0;
+    ap.forEach(function (mm) {
+      lancamentosVistos().forEach(function (l) { if (l.tipo === 'saida' && !l.conta && !l.prog && !l.emprestimo && mesDe(l.data) === mm) { if (diaDe(l.data) <= 15) a += l.centavos; else b += l.centavos; } });
+    });
+    const dia1 = a / 15, dia2 = b / Math.max(1, ap.reduce(function (t, mm) { return t + diasNoMes(mm) - 15; }, 0) / ap.length);
+    if (dia1 > 0) fim = Math.round((dia2 - dia1) / dia1 * 100);
+  }
+  return { completos: meses.length, apertados: ap.length, fim: fim };
+}
+function oQueSabe() {
+  const c = S.config, fatos = [], habitos = [], aperto = [];
+  const item = function (texto, origem, esquecer, extra) { return { texto: texto, origem: origem, esquecer: esquecer || '', extra: extra || '' }; };
+  if (recebe()) fatos.push(item(NOME_RECEBE[recebe()], 'Você respondeu', 'recebe'));
+  S.contas.filter(function (x) { return ehEntrada(x) && x.ativa !== false; }).slice(0, 3).forEach(function (x) {
+    fatos.push(item(esc(x.nome) + ' cai perto do dia ' + x.dia + ', por volta de ' + semQuebra(dinheiro(x.centavos)), 'Está em "Vai entrar"', '', '<a class="btn pequeno fraco" href="#/contas">Ver</a>'));
+  });
+  if (c.madrugada === 'sim') fatos.push(item('Seu dia vira de madrugada: até as 5h, o lançamento vai como ontem', 'Você respondeu', 'madrugada'));
+  if (c.custoTrabalho === 'sim') fatos.push(item('O transporte é custo do seu trabalho, e o Painel separa', 'Você respondeu', 'custo'));
+  Object.keys(c.avisoAntes || {}).forEach(function (id) {
+    const ct = S.contas.find(function (x) { return x.id === id; });
+    if (ct) habitos.push(item(esc(ct.nome) + ' aparece no Início ' + c.avisoAntes[id] + ' dias antes de vencer', 'Você pediu', 'aviso:' + id));
+  });
+  const at = atalhosRepetidos().map(function (l) { return esc(String(l.nota).trim()); }).filter(Boolean).slice(0, 4);
+  if (at.length) habitos.push(item('O de sempre: ' + at.join(', '), 'Vi nos seus lançamentos · aprende sozinho'));
+  const h = horaDeLancar();
+  if (h !== null) habitos.push(item('Você costuma lançar perto das ' + h + 'h', 'Vi nos seus lançamentos · aprende sozinho'));
+  const fech = Object.keys(c.diasFechados || {}).length;
+  if (fech) habitos.push(item(fech === 1 ? '1 dia confirmado sem gasto' : fech + ' dias confirmados sem gasto', 'Você respondeu', 'fechados'));
+  const uma = Object.keys(c.foraVisto || {}).filter(function (k) { return c.foraVisto[k] === 'uma'; }).length;
+  if (uma) habitos.push(item(uma === 1 ? '1 gasto fora do normal foi só daquela vez' : uma + ' gastos fora do normal foram só daquela vez', 'Você respondeu', 'umaVez'));
+  (c.repeteNao || []).forEach(function (k) { habitos.push(item(esc(nomeDaChave(k)) + ' não é conta de todo mês', 'Você respondeu', 'repeteNao:' + k)); });
+  (c.entradaNao || []).forEach(function (k) { habitos.push(item(esc(nomeDaChave(k)) + ' não é entrada de todo mês', 'Você respondeu', 'entradaNao:' + k)); });
+  const m = mesesApertados();
+  if (!m || m.completos < 2) aperto.push(item('Ainda aprendendo', 'Preciso de pelo menos 2 meses completos de uso' + (m && m.completos ? ' (tenho ' + m.completos + ')' : '') + '. Aqui só entra o que tiver prova.'));
+  else {
+    aperto.push(item(m.apertados ? 'Em ' + m.apertados + ' de ' + m.completos + ' meses saiu mais do que entrou' : 'Nos ' + m.completos + ' meses completos, entrou mais do que saiu', 'Vi nos seus lançamentos'));
+    if (m.apertados && m.fim !== null) aperto.push(item(m.fim <= -15 ? 'Nesses meses, o gasto por dia cai ' + Math.abs(m.fim) + '% na segunda metade' : m.fim >= 15 ? 'Nesses meses, o gasto por dia sobe ' + m.fim + '% na segunda metade' : 'Nesses meses, o gasto por dia fica parecido nas duas metades', 'Vi nos seus lançamentos (sem contas fixas)'));
+  }
+  aperto.push(item('Folga do limite por dia: ' + Math.round((typeof c.folga === 'number' ? c.folga : 0.1) * 100) + '%', 'Você pode mudar', '', '<a class="btn pequeno fraco" href="#/ajustes">Mudar</a>'));
+  return { fatos: fatos, habitos: habitos, aperto: aperto };
+}
+function linhaSabe(it) {
+  return linhaAjuste(it.texto, it.origem, it.esquecer ? botao('sabe-esquecer', it.esquecer, 'Esquecer', true) : it.extra);
+}
+function telaSabe() {
+  const s = oQueSabe(), vazio = '<p class="frase">Nada ainda. Cada pergunta que você responde aparece aqui.</p>';
+  const n = s.fatos.length + s.habitos.length;
+  return '<div class="sabe-tela"><p class="sabe-volta"><a href="#/ajustes">‹ Configurações</a></p>' +
+    '<div class="aju-grade">' +
+    blocoAjuste('O que o Vero sabe de você', '<p class="frase">' + (n ? 'Ele aprendeu ' + n + (n === 1 ? ' coisa' : ' coisas') + ' com o seu uso e com as suas respostas.' : 'Ele ainda está aprendendo.') +
+      ' Nada disto vem de questionário. Fica só neste aparelho. "Esquecer" apaga, e a pergunta pode voltar.</p>') +
+    blocoAjuste('Fatos <small class="sabe-sub">o que você disse</small>', s.fatos.length ? s.fatos.map(linhaSabe).join('') : vazio) +
+    blocoAjuste('Hábitos <small class="sabe-sub">o que ele viu no uso</small>', s.habitos.length ? s.habitos.map(linhaSabe).join('') : vazio) +
+    blocoAjuste('Jeito no mês apertado <small class="sabe-sub">só com prova</small>', s.aperto.map(linhaSabe).join('')) +
+    '</div></div>';
+}
+function esquecerSabe(ref) {
+  const c = S.config, k = ref.split(':')[0], v = ref.slice(k.length + 1);
+  comDesfazerCerebro('Esquecido. A pergunta pode voltar', function () {
+    if (k === 'recebe') { delete c.recebe; delete c.perguntouDiaria; }
+    else if (k === 'madrugada') delete c.madrugada;
+    else if (k === 'custo') delete c.custoTrabalho;
+    else if (k === 'aviso') { c.avisoAntes = Object.assign({}, c.avisoAntes); delete c.avisoAntes[v]; }
+    else if (k === 'fechados') delete c.diasFechados;
+    else if (k === 'umaVez') Object.keys(c.foraVisto || {}).forEach(function (id) { if (c.foraVisto[id] === 'uma') delete c.foraVisto[id]; });
+    else if (k === 'repeteNao') c.repeteNao = (c.repeteNao || []).filter(function (x) { return x !== v; });
+    else if (k === 'entradaNao') c.entradaNao = (c.entradaNao || []).filter(function (x) { return x !== v; });
+    guardar();
+  });
+}
 function telaAjustes(n) {
   const c = window.veroConta ? window.veroConta() : { disponivel: false };
   // v83: o invólucro .aju-grade põe os cartões em duas colunas no PC (estilo.css, bloco v83); fora do PC é um bloco comum
-  return '<div class="aju-grade">' + ajustesConta(c) + ajustesCasa(c) + ajustesCarteirasAqui() + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
+  return '<div class="aju-grade">' + blocoAjuste('O que o Vero sabe de você', linhaAjuste('O que ele aprendeu com o seu uso e com as suas respostas',
+      'Você vê, corrige e apaga. Fica só neste aparelho.', '<a class="btn pequeno fraco" href="#/sabe">Ver</a>')) + ajustesConta(c) + ajustesCasa(c) + ajustesCarteirasAqui() + ajustesCiclo() + ajustesAvisos() + ajustesLimite(n) + ajustesReserva(n) + ajustesCategorias() + ajustesDados() +
     (c.ligado && c.conversa ? blocoAjuste('Conversa com a IA', linhaAjuste('Mensagens guardadas neste aparelho', String(c.conversa), botao('apagar-conversa', '', 'Apagar'))) : '') +
     ajustesAparelho() +
     '<section class="bloco"><div class="sobre-vero">Vero</div><p class="frase">Feito pela SAS. O app calcula e os números são seus.</p></section></div>';
@@ -6308,31 +6405,48 @@ function cartaoSugestao() {
     '<button class="btn contorno" data-acao="repete-nao" data-ref="' + esc(s.chave) + '">Não</button></div></div>';
 }
 /** v95: as respostas do banco de perguntas. Cada uma conta como a pergunta do dia e oferece Desfazer. */
+/** v96: Desfazer de verdade para as respostas do cérebro. O comDesfazerAqui só devolve 3 marcas do aparelho
+    (carteiras, transferências, repeteNao) e o comDesfazer só os dados: a marca da resposta (avisoAntes, foraVisto,
+    diasFechados...) ficava. Prova que pegou: prova-sabe.js, 18/12 22h20. Aqui volta só o que esta ação mudou em
+    S.config (a vez do dia não volta) e, nos dados, o que ela criou. */
+function comDesfazerCerebro(texto, acao) {
+  const c0 = JSON.parse(JSON.stringify(S.config)), antes = JSON.stringify(S);
+  acao();
+  const repor = reporDe(antes), c1 = S.config;
+  const mudou = Object.keys(Object.assign({}, c0, c1)).filter(function (k) {
+    return k !== 'perguntouEm' && k !== 'respostasCerebro' && JSON.stringify(c0[k]) !== JSON.stringify(c1[k]);
+  });
+  fecharFolhas(); desenhar();
+  oferecerDesfazer(texto, function () {
+    mudou.forEach(function (k) { if (c0[k] === undefined) delete S.config[k]; else S.config[k] = c0[k]; });
+    repor();
+  });
+}
 function responderBanco(acao, ref) {
   const cfg = function (k, v) { S.config[k] = Object.assign({}, S.config[k] || {}); S.config[k][ref] = v; };
   const lista = function (k) { S.config[k] = (S.config[k] || []).concat([ref]); };
   marcarPerguntaRespondida();
   if (acao === 'aviso-antes') {
     const c = S.contas.find(function (x) { return x.id === ref; }); if (!c) return desenhar();
-    return comDesfazerAqui(c.nome + ' vai aparecer no Início ' + AVISO_ANTES_DIAS + ' dias antes de vencer', function () { cfg('avisoAntes', AVISO_ANTES_DIAS); guardar(); });
+    return comDesfazerCerebro(c.nome + ' vai aparecer no Início ' + AVISO_ANTES_DIAS + ' dias antes de vencer', function () { cfg('avisoAntes', AVISO_ANTES_DIAS); guardar(); });
   }
-  if (acao === 'aviso-antes-nao') return comDesfazerAqui('Certo, não pergunto de novo', function () { lista('avisoAntesNao'); guardar(); });
-  if (acao === 'entrada-cai-nao') return comDesfazerAqui('Certo, não pergunto de novo', function () { lista('entradaNao'); guardar(); });
+  if (acao === 'aviso-antes-nao') return comDesfazerCerebro('Certo, não pergunto de novo', function () { lista('avisoAntesNao'); guardar(); });
+  if (acao === 'entrada-cai-nao') return comDesfazerCerebro('Certo, não pergunto de novo', function () { lista('entradaNao'); guardar(); });
   if (acao === 'entrada-cai') {
     const e = entradaQueSeRepete(); if (!e || e.chave !== ref) return desenhar();
     const mes = mesDe(hoje());
-    return comDesfazer(e.nome + ': vai aparecer em "Vai entrar" todo mês', function () {
+    return comDesfazerCerebro(e.nome + ': vai aparecer em "Vai entrar" todo mês', function () {
       // A deste mês já entrou (ou o dia já passou): começa no mês que vem, para não contar duas vezes.
       S.contas.push({ id: id(), nome: e.nome, centavos: e.centavos, tipo: 'entrada', cada: 'mes', dia: e.dia, categoria: e.categoria,
         ativa: true, pagos: {}, vaga: donoPadrao(), desde: e.jaEsteMes || e.dia < diaDe(hoje()) ? mesSeguinte(mes) : mes, aparelho: true });
       guardar();
     });
   }
-  if (acao === 'fora-uma') return comDesfazerAqui('Anotado: só desta vez. Fica marcado na lista', function () { cfg('foraVisto', 'uma'); guardar(); });
+  if (acao === 'fora-uma') return comDesfazerCerebro('Anotado: só desta vez. Fica marcado na lista', function () { cfg('foraVisto', 'uma'); guardar(); });
   if (acao === 'fora-mes') {
     const l = S.lancamentos.find(function (x) { return x.id === ref; }); if (!l) return desenhar();
     const nome = (String(l.nota || '').trim() || categoriaDe(l) || 'Gasto').slice(0, 40);
-    return comDesfazer(nome + ' virou conta de todo mês', function () {
+    return comDesfazerCerebro(nome + ' virou conta de todo mês', function () {
       cfg('foraVisto', 'mes');
       // O deste mês já foi lançado: a conta começa no mês que vem.
       S.contas.push({ id: id(), nome: nome, centavos: l.centavos, dia: diaDe(l.data), categoria: categoriaDe(l) || '', ativa: true, pagos: {},
@@ -6340,7 +6454,7 @@ function responderBanco(acao, ref) {
       guardar();
     });
   }
-  if (acao === 'vazio-fechar') return comDesfazerAqui(rotuloDoDia(ref) + ': fechado, sem gasto', function () { cfg('diasFechados', true); guardar(); });
+  if (acao === 'vazio-fechar') return comDesfazerCerebro(rotuloDoDia(ref) + ': fechado, sem gasto', function () { cfg('diasFechados', true); guardar(); });
   if (acao === 'vazio-lancar') { guardar(); desenhar(); return lancarNoDia(ref); }
 }
 function responderRepeticao(chave, sim) {
@@ -6794,6 +6908,7 @@ function acaoV82(acao, ref) {
     case 'apagar-parcela-so':       apagarParcela(false); return true;
     case 'apagar-parcela-proximas': apagarParcela(true); return true;
     case 'repete-sim':          responderRepeticao(ref, true); return true;
+    case 'sabe-esquecer':       esquecerSabe(ref); return true;
     case 'aviso-antes': case 'aviso-antes-nao': case 'entrada-cai': case 'entrada-cai-nao':
     case 'fora-uma': case 'fora-mes': case 'vazio-fechar': case 'vazio-lancar':
                                 responderBanco(acao, ref); return true;

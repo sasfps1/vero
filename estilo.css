@@ -3863,3 +3863,13 @@ html body #tela#tela .pv87 .pv-graf-dica { color: rgba(246, 238, 223, 0.62); }
 /* ── v95 · as boas-vindas escuras ainda marcavam o passo em gelo (#CFE6FA, do Vero antigo): agora latão. */
 .bv-passos i.activo { background: #D9A26B; }
 :root[data-tema="claro"] .bv-passos i.activo { background: #6B3A22; }
+
+/* ── v96 · "O que o Vero sabe de você" (rascunho da F3) ── */
+.sabe-volta { margin: 0 0 var(--u2); font-size: var(--letra-corpo); }
+.sabe-volta a, a.seu-dia-sabe { color: inherit; text-decoration: none; }
+a.seu-dia-sabe { font-weight: 700; }
+a.seu-dia-sabe:hover, .sabe-volta a:hover { text-decoration: underline; }
+.titulo-cartao .sabe-sub { margin-left: 6px; font-size: var(--letra-legenda); font-weight: 600; color: var(--t3); text-transform: none; letter-spacing: 0; }
+.sabe-tela .ajuste-texto small { color: var(--t3); }
+.aju-grade a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+a.seu-dia-sabe { display: inline-flex; align-items: center; min-height: 32px; }
