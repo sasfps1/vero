@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 94;
+const VERSAO = 95;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1532,8 +1532,91 @@ function cabecaDaPergunta(situacao, detalhe) {
     ? '<div class="seu-dia-cab"><span class="rotulo">Aprendendo sua rotina</span><b>cada resposta ajusta o Vero a você</b></div>'
     : '<div class="seu-dia-cab"><span class="rotulo">' + situacao + '</span><b>' + detalhe + '</b></div>';
 }
+/* ── v95 · F2 · O BANCO DE PERGUNTAS (18/12, plano do cérebro). Cada pergunta nasce de um SINAL no que a pessoa
+   lançou, se responde com 1 toque e muda algo que se vê na hora, com Desfazer. Ordem: o que evita susto de dinheiro
+   (conta que atrasa, dinheiro que chega, gasto fora do normal), depois o que completa o registro (dia em branco),
+   depois o jeito (recebe por dia, gasto que se repete, custo do trabalho). O "O de sempre" já aprende sozinho:
+   por isso a pergunta "pôr no O de sempre?" não entrou. As marcas ficam só no aparelho (S.config), menos quando a
+   resposta cria uma conta ou entrada, que é o mesmo que a pessoa faria pelo formulário. */
+const AVISO_ANTES_DIAS = 2;
+/** Conta paga depois do vencimento 2 vezes nos últimos 4 meses, ainda sem aviso antes. */
+function contaQueAtrasa() {
+  const ja = S.config.avisoAntes || {}, nao = S.config.avisoAntesNao || [], desde = mesSomado(mesDe(hoje()), -4);
+  return S.contas.filter(function (c) { return c.ativa !== false && !ehEntrada(c) && !c.cartao && !ja[c.id] && nao.indexOf(c.id) < 0; })
+    .map(function (c) {
+      let n = 0;
+      Object.keys(c.pagos || {}).forEach(function (m) { const p = c.pagos[m]; if (m >= desde && p && p.data && p.data > vencimentoEm(c, m)) n++; });
+      return { c: c, n: n };
+    }).filter(function (x) { return x.n >= 2; }).sort(function (a, b) { return b.n - a.n; })[0] || null;
+}
+/** Entrada grande que caiu uma vez em cada um dos 2 últimos meses, em dia e valor parecidos, e não é entrada cadastrada. */
+const ENTRADA_MINIMA = 30000;
+function entradaQueSeRepete() {
+  const nao = S.config.entradaNao || [], mesH = mesDe(hoje()), por = {};
+  const meses = [mesSomado(mesH, -2), mesSomado(mesH, -1)];
+  const nomes = S.contas.filter(ehEntrada).map(function (c) { return sinNorm(c.nome).trim(); });
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo !== 'entrada' || l.conta || l.emprestimo || l.origem || l.prog || l.data < meses[0] + '-01' || emprestimoDeOrigem(l)) return;
+    const k = chaveDoGasto(l); if (!k) return;
+    const m = mesDe(l.data); por[k] = por[k] || {}; (por[k][m] = por[k][m] || []).push(l);
+  });
+  const out = [];
+  Object.keys(por).forEach(function (k) {
+    if (nao.indexOf(k) >= 0) return;
+    const pm = por[k];
+    if (!meses.every(function (m) { return pm[m] && pm[m].length === 1; })) return;
+    const ls = meses.map(function (m) { return pm[m][0]; });
+    const v = mediana(ls.map(function (l) { return l.centavos; })), d = mediana(ls.map(function (l) { return diaDe(l.data); }));
+    if (v < ENTRADA_MINIMA) return;
+    if (!ls.every(function (l) { return Math.abs(l.centavos - v) <= v * REPETE_VALOR && Math.abs(diaDe(l.data) - d) <= REPETE_DIA; })) return;
+    const ult = ls[1], nome = String(ult.nota || '').trim() || ult.categoria || 'Entrada';
+    if (nomes.indexOf(sinNorm(nome).trim()) >= 0) return;
+    out.push({ chave: k, nome: nome.slice(0, 40), centavos: ult.centavos, dia: d, categoria: ult.categoria || '', jaEsteMes: !!(pm[mesH] && pm[mesH].length) });
+  });
+  return out.sort(function (a, b) { return b.centavos - a.centavos; })[0] || null;
+}
+/** Gasto dos últimos 3 dias 3 vezes acima do normal da categoria (com pelo menos 5 gastos dela em 90 dias). */
+function gastoForaDoPadrao() {
+  const visto = S.config.foraVisto || {}, h = hoje(), d3 = somaDias(h, -3), d90 = somaDias(h, -90);
+  const ls = lancamentosVistos().filter(function (l) { return l.tipo === 'saida' && !l.conta && !l.emprestimo && !l.prog && !l.origem && categoriaDe(l); });
+  const cand = ls.filter(function (l) { return l.data >= d3 && l.data <= h && !visto[l.id]; }).sort(function (a, b) { return b.centavos - a.centavos; });
+  for (let i = 0; i < cand.length; i++) {
+    const l = cand[i], cat = categoriaDe(l);
+    const base = ls.filter(function (x) { return x.id !== l.id && categoriaDe(x) === cat && x.data >= d90; }).map(function (x) { return x.centavos; });
+    if (base.length < 5) continue;
+    if (l.centavos >= 3 * mediana(base) && l.centavos >= 10000) return { l: l, cat: cat };
+  }
+  return null;
+}
+/** O dia em branco mais recente entre anteontem e 7 dias atrás (ontem e hoje são do cartão "Seu dia"). */
+function diaPassadoVazio() {
+  const fech = S.config.diasFechados || {}, ls = lancamentosVistos(), tem = {};
+  if (!ls.length) return '';
+  let primeiro = ls[0].data;
+  ls.forEach(function (l) { tem[l.data] = true; if (l.data < primeiro) primeiro = l.data; });
+  for (let i = 2; i <= 7; i++) {
+    const d = somaDias(hoje(), -i);
+    if (d < primeiro) break;
+    if (!tem[d] && !fech[d]) return d;
+  }
+  return '';
+}
 function candidatasDeAprender() {
   const out = [];
+  const a = contaQueAtrasa();
+  if (a) out.push({ chave: 'atrasa:' + a.c.id, rotulo: 'Conta que atrasa', texto: esc(a.c.nome) + ' foi paga depois do vencimento ' + a.n + ' vezes. Mostrar ela no Início ' + AVISO_ANTES_DIAS + ' dias antes de vencer?',
+    sim: ['aviso-antes', a.c.id, 'Sim, avisar antes'], nao: ['aviso-antes-nao', a.c.id, 'Não'] });
+  const e = entradaQueSeRepete();
+  if (e) out.push({ chave: 'entra:' + e.chave, rotulo: 'Dinheiro que chega', texto: esc(e.nome) + ' entrou nos 2 últimos meses perto do dia ' + e.dia + ', por volta de ' + semQuebra(dinheiro(e.centavos)) + '. Marcar como entrada de todo mês?',
+    sim: ['entrada-cai', e.chave, 'Sim, marcar'], nao: ['entrada-cai-nao', e.chave, 'Não'] });
+  const f = gastoForaDoPadrao();
+  if (f) out.push({ chave: 'fora:' + f.l.id, rotulo: 'Gasto fora do normal', texto: esc(String(f.l.nota || '').trim() || f.cat) + ', de ' + semQuebra(dinheiro(f.l.centavos)) + ', ficou bem acima do seu normal em ' + esc(f.cat) + '. Foi só desta vez?',
+    sim: ['fora-uma', f.l.id, 'Só desta vez'], nao: ['fora-mes', f.l.id, 'Vai ser todo mês'] });
+  const v = diaPassadoVazio();
+  if (v) out.push({ chave: 'vazio:' + v, rotulo: 'Dia em branco', texto: rotuloDoDia(v) + ' ficou sem nada lançado. Não teve gasto, ou faltou lançar?',
+    sim: ['vazio-fechar', v, 'Não teve gasto'], nao: ['vazio-lancar', v, 'Faltou lançar'] });
+  if (!recebe() && !S.config.perguntouDiaria && padraoRendaDiaria().tem) out.push({ chave: 'diaria', rotulo: 'Como você recebe', texto: 'Seu dinheiro entra quase todo dia. Você recebe por dia trabalhado?',
+    sim: ['recebe-diaria', 'sim', 'Sim, por dia'], nao: ['recebe-diaria', 'nao', 'Não'] });
   const s = sugestoesDeRepeticao()[0];
   if (s) out.push({ chave: 'rep:' + s.chave, rotulo: 'Gasto que se repete', texto: esc(s.nome) + ' aparece todo mês, perto do dia ' + s.dia + ', por volta de ' + semQuebra(dinheiro(s.centavos)) + '. Virar conta, para o Vero já contar com ele?',
     sim: ['repete-sim', s.chave, 'Sim, virar conta'], nao: ['repete-nao', s.chave, 'Não'] });
@@ -1794,8 +1877,9 @@ function listaV2(p) {
     const nome = String(l.nota || '').trim() || cat || 'Sem nome';
     // a hora só quando é um carimbo de verdade (dados antigos têm "em" pequeno, e davam 21:00)
     const hora = l.em > 1e12 ? new Date(l.em).toTimeString().slice(0, 5) : '';
-    const sub = umDia ? [cat || (e ? 'Entrada' : 'Saída'), !e && naturezaDe(l) === 'emocao' ? 'gosto' : '', hora]
-                      : [rotuloDoDia(l.data), cat];
+    const umaVez = (S.config.foraVisto || {})[l.id] === 'uma' ? 'só desta vez' : '';   // v95: resposta da pergunta
+    const sub = umDia ? [cat || (e ? 'Entrada' : 'Saída'), !e && naturezaDe(l) === 'emocao' ? 'gosto' : '', umaVez, hora]
+                      : [rotuloDoDia(l.data), cat, umaVez];
     return '<button type="button" class="v2-linha" data-acao="editar" data-ref="' + esc(l.id) + '" aria-label="Editar ' + esc(nome) + '">' +
       '<span class="v2-sigla' + classeCor(familiaDoLancamento(l)) + '" aria-hidden="true">' + esc(siglaDe(nome)) + '</span>' +
       '<span class="v2-linha-nome"><b>' + esc(nome) + '</b><small>' + esc(sub.filter(Boolean).join(' · ')) + '</small></span>' +
@@ -2371,15 +2455,17 @@ function lembretesProximos() {
 function itensHojeAmanha() {
   const h = hoje(), am = dataMais(1), itens = [], visto = {};
   const conta = function (c, mes, venc, centavos) {
-    const k = c.id + '|' + mes;
-    if (visto[k] || (venc !== h && venc !== am)) return;
+    const k = c.id + '|' + mes, antes = (S.config.avisoAntes || {})[c.id] || 0;   // v95: "avisar antes", resposta da pergunta
+    if (visto[k] || !(venc === h || venc === am || (antes && venc > h && venc <= dataMais(antes)))) return;
     visto[k] = true;
-    itens.push({ data: venc, quando: venc === h ? 'Hoje' : 'Amanhã', ordem: 0, conta: true,
+    itens.push({ data: venc, quando: venc === h ? 'Hoje' : venc === am ? 'Amanhã' : 'Dia ' + diaDe(venc), ordem: 0, conta: true,
       texto: 'Vence ' + c.nome, valor: dinheiro(centavos) });
   };
   contasDoCiclo().forEach(function (x) { conta(x.c, x.mes, x.venc, x.centavos); });
   const mesAm = mesDe(am);
   contasPorPagar(mesAm).forEach(function (c) { conta(c, mesAm, vencimentoEm(c, mesAm), faltaDaConta(c, mesAm)); });
+  const mesLonge = mesDe(dataMais(AVISO_ANTES_DIAS));
+  if (mesLonge !== mesAm) contasPorPagar(mesLonge).forEach(function (c) { conta(c, mesLonge, vencimentoEm(c, mesLonge), faltaDaConta(c, mesLonge)); });
   lembretesProximos().forEach(function (it) { itens.push({ data: it.data, quando: it.quando, ordem: 1, texto: it.texto }); });
   return itens.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : a.ordem - b.ordem; });
 }
@@ -3451,7 +3537,7 @@ function metasHtml() {
   }).join('');
   return '<section class="bloco c-metas" data-paginar=".lista-pag" data-chave="metas"><h2 class="secao"><span class="rotulo">Metas</span>' +
       '<button class="btn pequeno" data-acao="meta-nova">Nova meta</button></h2>' +
-    '<div class="lista-pag">' + perguntaDiaria() +
+    '<div class="lista-pag">' +
     // a reserva de Ajustes aparecia na meta do colchão do dono; agora numa linha só dela, sem o nome dele
     (reserva > 0 ? '<p class="frase c-metas-reserva">Separado neste período: <b>' + dinheiro(reserva) + '</b></p>' : '') +
     (linhas || '<p class="vazio c-metas-vazio">Nenhuma meta ainda. Crie uma para juntar dinheiro ou para dar um teto a um gasto.</p>') +
@@ -6221,6 +6307,42 @@ function cartaoSugestao() {
     '<div class="pergunta-botoes"><button class="btn primario" data-acao="repete-sim" data-ref="' + esc(s.chave) + '">Sim, virar conta</button>' +
     '<button class="btn contorno" data-acao="repete-nao" data-ref="' + esc(s.chave) + '">Não</button></div></div>';
 }
+/** v95: as respostas do banco de perguntas. Cada uma conta como a pergunta do dia e oferece Desfazer. */
+function responderBanco(acao, ref) {
+  const cfg = function (k, v) { S.config[k] = Object.assign({}, S.config[k] || {}); S.config[k][ref] = v; };
+  const lista = function (k) { S.config[k] = (S.config[k] || []).concat([ref]); };
+  marcarPerguntaRespondida();
+  if (acao === 'aviso-antes') {
+    const c = S.contas.find(function (x) { return x.id === ref; }); if (!c) return desenhar();
+    return comDesfazerAqui(c.nome + ' vai aparecer no Início ' + AVISO_ANTES_DIAS + ' dias antes de vencer', function () { cfg('avisoAntes', AVISO_ANTES_DIAS); guardar(); });
+  }
+  if (acao === 'aviso-antes-nao') return comDesfazerAqui('Certo, não pergunto de novo', function () { lista('avisoAntesNao'); guardar(); });
+  if (acao === 'entrada-cai-nao') return comDesfazerAqui('Certo, não pergunto de novo', function () { lista('entradaNao'); guardar(); });
+  if (acao === 'entrada-cai') {
+    const e = entradaQueSeRepete(); if (!e || e.chave !== ref) return desenhar();
+    const mes = mesDe(hoje());
+    return comDesfazer(e.nome + ': vai aparecer em "Vai entrar" todo mês', function () {
+      // A deste mês já entrou (ou o dia já passou): começa no mês que vem, para não contar duas vezes.
+      S.contas.push({ id: id(), nome: e.nome, centavos: e.centavos, tipo: 'entrada', cada: 'mes', dia: e.dia, categoria: e.categoria,
+        ativa: true, pagos: {}, vaga: donoPadrao(), desde: e.jaEsteMes || e.dia < diaDe(hoje()) ? mesSeguinte(mes) : mes, aparelho: true });
+      guardar();
+    });
+  }
+  if (acao === 'fora-uma') return comDesfazerAqui('Anotado: só desta vez. Fica marcado na lista', function () { cfg('foraVisto', 'uma'); guardar(); });
+  if (acao === 'fora-mes') {
+    const l = S.lancamentos.find(function (x) { return x.id === ref; }); if (!l) return desenhar();
+    const nome = (String(l.nota || '').trim() || categoriaDe(l) || 'Gasto').slice(0, 40);
+    return comDesfazer(nome + ' virou conta de todo mês', function () {
+      cfg('foraVisto', 'mes');
+      // O deste mês já foi lançado: a conta começa no mês que vem.
+      S.contas.push({ id: id(), nome: nome, centavos: l.centavos, dia: diaDe(l.data), categoria: categoriaDe(l) || '', ativa: true, pagos: {},
+        vaga: donoPadrao(), desde: mesSeguinte(mesDe(hoje())) });
+      guardar();
+    });
+  }
+  if (acao === 'vazio-fechar') return comDesfazerAqui(rotuloDoDia(ref) + ': fechado, sem gasto', function () { cfg('diasFechados', true); guardar(); });
+  if (acao === 'vazio-lancar') { guardar(); desenhar(); return lancarNoDia(ref); }
+}
 function responderRepeticao(chave, sim) {
   const s = sugestoesDeRepeticao().find(function (x) { return x.chave === chave; });
   if (!s) return;
@@ -6672,6 +6794,9 @@ function acaoV82(acao, ref) {
     case 'apagar-parcela-so':       apagarParcela(false); return true;
     case 'apagar-parcela-proximas': apagarParcela(true); return true;
     case 'repete-sim':          responderRepeticao(ref, true); return true;
+    case 'aviso-antes': case 'aviso-antes-nao': case 'entrada-cai': case 'entrada-cai-nao':
+    case 'fora-uma': case 'fora-mes': case 'vazio-fechar': case 'vazio-lancar':
+                                responderBanco(acao, ref); return true;
     case 'repete-nao':          responderRepeticao(ref, false); return true;
     case 'revisao-lancar':      abrirLancar(); return true;
     case 'revisao-fechar':      fecharRevisao(ref); return true;
@@ -6745,7 +6870,7 @@ document.addEventListener('click', function (ev) {
       if (ref !== 'sim' && ref !== 'nao') return;
       const antes = { recebe: S.config.recebe, perguntou: S.config.perguntouDiaria };
       if (ref === 'sim') S.config.recebe = 'dia'; else S.config.perguntouDiaria = 'nao';
-      guardar(); desenhar();
+      marcarPerguntaRespondida(); guardar(); desenhar();
       return oferecerDesfazer(ref === 'sim' ? 'Certo: você recebe por dia trabalhado' : 'Certo, não pergunto de novo', function () {
         if (antes.recebe === undefined) delete S.config.recebe; else S.config.recebe = antes.recebe;
         if (antes.perguntou === undefined) delete S.config.perguntouDiaria; else S.config.perguntouDiaria = antes.perguntou;

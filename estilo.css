@@ -3859,3 +3859,7 @@ html body #tela#tela .pv87 .pv-graf-dica { color: rgba(246, 238, 223, 0.62); }
 .pv-tipo button.activo small { opacity: 1; }
 .pergunta-do-dia .rotulo { font-size: 11.5px; }
 @media (max-width: 700px) { html body #tela#tela .pv87 .pv-graf-seg button { min-height: 34px; } }
+
+/* ── v95 · as boas-vindas escuras ainda marcavam o passo em gelo (#CFE6FA, do Vero antigo): agora latão. */
+.bv-passos i.activo { background: #D9A26B; }
+:root[data-tema="claro"] .bv-passos i.activo { background: #6B3A22; }
