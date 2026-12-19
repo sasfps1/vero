@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 99;
+const VERSAO = 100;
 let soMemoria = false;
 
 const VAZIO = {

@@ -4008,3 +4008,6 @@ html:root:not([data-tema="claro"]) body :is(.ficha-op.activo, .btn.escolha.activ
 html:root:not([data-tema="claro"]) body .ficha-op.activo svg.traco { color: #111214 !important; }
 html:root:not([data-tema="claro"]) body .campo :is(input, select, textarea):not([type="checkbox"]) { border: 1px solid rgba(255, 255, 255, 0.2) !important; }
 html:root[data-tema="claro"] body .campo input[type="month"] { background: transparent; }
+
+/* v100 (19/12 14h41, ele: "Azul, igual à regra"): o símbolo do Vero é azul em todo lugar (topo, menu do PC, boas-vindas e entrada). O nome ao lado segue a cor do texto. */
+html body .anel-v { color: #7C97F5; } html[data-tema="claro"] body .anel-v { color: #183495; }
