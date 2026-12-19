@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 96;
+const VERSAO = 97;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1518,7 +1518,37 @@ function cartaoSeuDia(hora) {
 const PERGUNTA_ADIA_DIAS = 3;
 function perguntaJaFeitaHoje() { return S.config.perguntouEm === hoje(); }
 function perguntaAdiada(chave) { const a = (S.config.perguntaAdiada || {})[chave]; return !!a && a > hoje(); }
-function marcarPerguntaRespondida() { S.config.perguntouEm = hoje(); S.config.respostasCerebro = (S.config.respostasCerebro || 0) + 1; }
+function marcarPerguntaRespondida() {
+  S.config.perguntouEm = hoje(); S.config.respostasCerebro = (S.config.respostasCerebro || 0) + 1;
+  // v97 (F5, placar): os dias em que a pessoa respondeu (os últimos 60)
+  const d = S.config.diasComResposta || [];
+  if (d.indexOf(hoje()) < 0) S.config.diasComResposta = d.concat([hoje()]).slice(-60);
+}
+/* ── v97 · F5 · O PLACAR DO PROVEITO (18/12). Pergunta que a pessoa deixa de lado 2 vezes se aposenta: não volta.
+   "Deixar de lado" = tocar "Agora não", ou a pergunta aparecer num dia e o dia passar sem resposta. Dia em branco e
+   gasto fora do normal se aposentam pelo TIPO (cada um tem uma chave por dia ou por gasto); os outros, um a um.
+   A tela "O que o Vero sabe" mostra o placar e as aposentadas, com "Pode perguntar de novo". Só o aparelho. */
+const IGNORADA_APOSENTA = 2;
+function chaveDeAposentar(k) { return /^(fora|vazio):/.test(k) ? k.split(':')[0] : k; }
+function aposentada(k) { return ((S.config.ignoradas || {})[chaveDeAposentar(k)] || {}).n >= IGNORADA_APOSENTA; }
+function contarIgnorada(k, rotulo) {
+  const a = chaveDeAposentar(k), ig = Object.assign({}, S.config.ignoradas || {});
+  ig[a] = { n: ((ig[a] || {}).n || 0) + 1, rotulo: rotulo || (ig[a] || {}).rotulo || '' };
+  S.config.ignoradas = ig;
+}
+/** A pergunta que apareceu num dia que já passou, sem resposta e sem "Agora não", conta como deixada de lado. */
+function conferirIgnorada() {
+  const t = S.config.perguntaNaTela;
+  if (!t || t.dia >= hoje() || t.contada) return;
+  // só conta se a pergunta ainda está de pé: quem lançou o dia em branco por outro caminho respondeu do seu jeito
+  const viva = candidatasDeAprender().some(function (q) { return q.chave === t.chave; });
+  if ((S.config.diasComResposta || []).indexOf(t.dia) < 0 && viva) contarIgnorada(t.chave, t.rotulo);
+  S.config.perguntaNaTela = Object.assign({}, t, { contada: true });
+}
+function diasRespondidos(n) {
+  const desde = somaDias(hoje(), -(n - 1));
+  return (S.config.diasComResposta || []).filter(function (d) { return d >= desde && d <= hoje(); }).length;
+}
 /* v92 (18/12, ordem dele: "quem entra não sabe quem é o Vero... nos primeiros meses a mensagem deve nutrir a
    consciência de que, respondendo, o app aprende sobre ela; depois passa para o que faz sentido na situação").
    Fase de aprender: 14 dias desde que o cérebro chegou a este aparelho, ou 5 respostas, o que vier primeiro.
@@ -1623,12 +1653,15 @@ function candidatasDeAprender() {
     sim: ['repete-sim', s.chave, 'Sim, virar conta'], nao: ['repete-nao', s.chave, 'Não'] });
   if (!S.config.custoTrabalho && padraoCustoDeTrabalho().tem) out.push({ chave: 'custo-trabalho', rotulo: 'Custo do trabalho', texto: 'Seus gastos com transporte parecem custo do seu trabalho. Separar assim no Painel?',
     sim: ['custo-trabalho', 'sim', 'Sim, separar'], nao: ['custo-trabalho', 'nao', 'Não'] });
-  return out.filter(function (q) { return !perguntaAdiada(q.chave); });
+  return out.filter(function (q) { return !perguntaAdiada(q.chave) && !aposentada(q.chave); });
 }
 function perguntaDeAprender() {
+  conferirIgnorada();
   if (perguntaJaFeitaHoje()) return '';
   const q = candidatasDeAprender()[0];
   if (!q) return '';
+  const t = S.config.perguntaNaTela;
+  if (!t || t.dia !== hoje() || t.chave !== q.chave) { S.config.perguntaNaTela = { chave: q.chave, rotulo: q.rotulo, dia: hoje() }; setTimeout(guardar, 0); }
   return '<section class="bloco seu-dia pergunta-do-dia aprender" aria-label="Pergunta do dia" data-pergunta="' + esc(q.chave) + '">' +
     cabecaDaPergunta(q.rotulo, '1 toque') +
     '<p class="seu-dia-pergunta">' + q.texto + '</p>' +
@@ -1639,14 +1672,19 @@ function perguntaDeAprender() {
     '</div></section>';
 }
 function adiarPergunta(chave) {
-  const antes = JSON.stringify({ a: S.config.perguntaAdiada || null, p: S.config.perguntouEm || null });
+  const antes = JSON.stringify({ a: S.config.perguntaAdiada || null, p: S.config.perguntouEm || null, i: S.config.ignoradas || null, t: S.config.perguntaNaTela || null });
   S.config.perguntaAdiada = Object.assign({}, S.config.perguntaAdiada || {});
   S.config.perguntaAdiada[chave] = somaDias(hoje(), PERGUNTA_ADIA_DIAS);
-  marcarPerguntaRespondida(); guardar(); desenhar();
+  const t = S.config.perguntaNaTela;
+  contarIgnorada(chave, t && t.chave === chave ? t.rotulo : '');
+  S.config.perguntaNaTela = { chave: chave, rotulo: t && t.chave === chave ? t.rotulo : '', dia: hoje(), contada: true };
+  S.config.perguntouEm = hoje(); guardar(); desenhar();
   oferecerDesfazer('Pergunto de novo daqui a ' + PERGUNTA_ADIA_DIAS + ' dias', function () {
     const a = JSON.parse(antes);
     if (a.a) S.config.perguntaAdiada = a.a; else delete S.config.perguntaAdiada;
     if (a.p) S.config.perguntouEm = a.p; else delete S.config.perguntouEm;
+    if (a.i) S.config.ignoradas = a.i; else delete S.config.ignoradas;
+    if (a.t) S.config.perguntaNaTela = a.t; else delete S.config.perguntaNaTela;
     guardar(); desenhar();
   });
 }
@@ -4312,7 +4350,7 @@ function mesesApertados() {
 }
 function oQueSabe() {
   const c = S.config, fatos = [], habitos = [], aperto = [];
-  const item = function (texto, origem, esquecer, extra) { return { texto: texto, origem: origem, esquecer: esquecer || '', extra: extra || '' }; };
+  const item = function (texto, origem, esquecer, extra, rotuloBotao) { return { texto: texto, origem: origem, esquecer: esquecer || '', extra: extra || '', botao: rotuloBotao || 'Esquecer' }; };
   if (recebe()) fatos.push(item(NOME_RECEBE[recebe()], 'Você respondeu', 'recebe'));
   S.contas.filter(function (x) { return ehEntrada(x) && x.ativa !== false; }).slice(0, 3).forEach(function (x) {
     fatos.push(item(esc(x.nome) + ' cai perto do dia ' + x.dia + ', por volta de ' + semQuebra(dinheiro(x.centavos)), 'Está em "Vai entrar"', '', '<a class="btn pequeno fraco" href="#/contas">Ver</a>'));
@@ -4333,6 +4371,9 @@ function oQueSabe() {
   if (uma) habitos.push(item(uma === 1 ? '1 gasto fora do normal foi só daquela vez' : uma + ' gastos fora do normal foram só daquela vez', 'Você respondeu', 'umaVez'));
   (c.repeteNao || []).forEach(function (k) { habitos.push(item(esc(nomeDaChave(k)) + ' não é conta de todo mês', 'Você respondeu', 'repeteNao:' + k)); });
   (c.entradaNao || []).forEach(function (k) { habitos.push(item(esc(nomeDaChave(k)) + ' não é entrada de todo mês', 'Você respondeu', 'entradaNao:' + k)); });
+  Object.keys(c.ignoradas || {}).forEach(function (k) {
+    if (c.ignoradas[k].n >= IGNORADA_APOSENTA) habitos.push(item('Não pergunto mais: ' + esc(c.ignoradas[k].rotulo || 'uma pergunta'), 'Você deixou de lado ' + c.ignoradas[k].n + ' vezes', 'aposentada:' + k, '', 'Pode perguntar'));
+  });
   const m = mesesApertados();
   if (!m || m.completos < 2) aperto.push(item('Ainda aprendendo', 'Preciso de pelo menos 2 meses completos de uso' + (m && m.completos ? ' (tenho ' + m.completos + ')' : '') + '. Aqui só entra o que tiver prova.'));
   else {
@@ -4343,7 +4384,7 @@ function oQueSabe() {
   return { fatos: fatos, habitos: habitos, aperto: aperto };
 }
 function linhaSabe(it) {
-  return linhaAjuste(it.texto, it.origem, it.esquecer ? botao('sabe-esquecer', it.esquecer, 'Esquecer', true) : it.extra);
+  return linhaAjuste(it.texto, it.origem, it.esquecer ? botao('sabe-esquecer', it.esquecer, it.botao || 'Esquecer', true) : it.extra);
 }
 function telaSabe() {
   const s = oQueSabe(), vazio = '<p class="frase">Nada ainda. Cada pergunta que você responde aparece aqui.</p>';
@@ -4351,7 +4392,8 @@ function telaSabe() {
   return '<div class="sabe-tela"><p class="sabe-volta"><a href="#/ajustes">‹ Configurações</a></p>' +
     '<div class="aju-grade">' +
     blocoAjuste('O que o Vero sabe de você', '<p class="frase">' + (n ? 'Ele aprendeu ' + n + (n === 1 ? ' coisa' : ' coisas') + ' com o seu uso e com as suas respostas.' : 'Ele ainda está aprendendo.') +
-      ' Nada disto vem de questionário. Fica só neste aparelho. "Esquecer" apaga, e a pergunta pode voltar.</p>') +
+      ' Nada disto vem de questionário. Fica só neste aparelho. "Esquecer" apaga, e a pergunta pode voltar.</p>' +
+      (S.config.diasComResposta && S.config.diasComResposta.length ? '<p class="sabe-placar">Você respondeu em <b>' + diasRespondidos(14) + ' dos últimos 14 dias</b>. Uma pergunta deixada de lado 2 vezes não volta.</p>' : '')) +
     blocoAjuste('Fatos <small class="sabe-sub">o que você disse</small>', s.fatos.length ? s.fatos.map(linhaSabe).join('') : vazio) +
     blocoAjuste('Hábitos <small class="sabe-sub">o que ele viu no uso</small>', s.habitos.length ? s.habitos.map(linhaSabe).join('') : vazio) +
     blocoAjuste('Jeito no mês apertado <small class="sabe-sub">só com prova</small>', s.aperto.map(linhaSabe).join('')) +
@@ -4368,6 +4410,7 @@ function esquecerSabe(ref) {
     else if (k === 'umaVez') Object.keys(c.foraVisto || {}).forEach(function (id) { if (c.foraVisto[id] === 'uma') delete c.foraVisto[id]; });
     else if (k === 'repeteNao') c.repeteNao = (c.repeteNao || []).filter(function (x) { return x !== v; });
     else if (k === 'entradaNao') c.entradaNao = (c.entradaNao || []).filter(function (x) { return x !== v; });
+    else if (k === 'aposentada') { c.ignoradas = Object.assign({}, c.ignoradas); delete c.ignoradas[v]; }
     guardar();
   });
 }
