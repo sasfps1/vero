@@ -4035,3 +4035,243 @@ html body .anel-v { color: #7C97F5; } html[data-tema="claro"] body .anel-v { col
 .v2-atalho span { overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* Seu mês: Compartilhar e Baixar são de guardar, não respondem à pergunta */
 html:root body .revisao .seu-dia-botoes .btn.texto:not(.primario):not(.acento):not(.sair):not(.perigo):not(.entrada):not(.saida) { color: var(--on-surface); background: none; box-shadow: none; }   /* à noite a regra geral punha moldura em volta */
+
+/* ═══ v102 · O TEMA PRETO (20/12 16h11) ═══
+   Ordem dele: "Eu gostei desse preto aí, nesse tema em específico... esse tema específico vai ser trazido para o aplicativo inteiro. Cada detalhe."
+   Medido nos modelos 1 e 3 de _propostas/2026-12-20-dashboard/modelos.html. Só a pele muda: telas, botões, lugares e funções são os da v101.
+   As VARIÁVEIS do tema moram aqui e só aqui. Para mudar o tema, mexer neste bloco.
+   As regras, em número:
+   · chão liso, sem textura e sem degradê; cartão liso com fio de 1px e canto 22; sombra nenhuma;
+   · número grande branco, 750, aperto -.045em; "R$" e centavos a .42 do tamanho, em cinza;
+   · dentro do cartão não há outra caixa: o que separa é o fio;
+   · azul só em onde estou, hoje e a ação principal; verde só em dinheiro que entrou; vermelho só em conta vencida. O resto é branco e cinza. */
+:root {
+  --tm-chao: #050506; --tm-cartao: #111214; --tm-cartao-2: #17181B;
+  --tm-t1: #F2F2F3; --tm-t2: #A9AAAF; --tm-t3: #85868C;
+  --tm-fio: rgba(255, 255, 255, 0.11); --tm-trilho: rgba(255, 255, 255, 0.09); --tm-leve: rgba(255, 255, 255, 0.05);
+  --tm-azul: #3A5EDF; --tm-azul-2: #7C97F5; --tm-acao: #2745BE; --tm-suave: #182559;
+  --tm-verde: #35D07F; --tm-perigo: #FF7A70; --tm-barra: #C9CACF; --tm-area: rgba(58, 94, 223, 0.36);
+  --tm-raio: 22px; --tm-raio-2: 14px; --tm-aperto: -0.045em; --tm-miudo: 0.42em;
+}
+/* 1 · os nomes antigos passam a apontar para o tema */
+html:root:not([data-tema="claro"]) {
+  --chao: var(--tm-chao); --cartao: var(--tm-cartao); --cartao-fundo: var(--tm-cartao); --heroi: var(--tm-cartao-2); --heroi-fundo: var(--tm-cartao-2);
+  --v2-fundo: var(--tm-chao); --v2-cartao: var(--tm-cartao); --v2-pilula: var(--tm-trilho); --v2-borda: var(--tm-fio);
+  --t1: var(--tm-t1); --t2: var(--tm-t2); --t3: var(--tm-t3); --t1-rgb: 242, 242, 243; --t2-rgb: 169, 170, 175; --t3-rgb: 133, 134, 140;
+  --v2-texto: var(--tm-t1); --v2-texto-2: var(--tm-t1); --v2-texto-3: var(--tm-t2);
+  --on-surface: var(--tm-t1); --on-surface-muted: var(--tm-t2); --on-surface-faint: var(--tm-t3); --outline: var(--tm-fio); --outline-strong: rgba(255, 255, 255, 0.2);
+  --azul: var(--tm-azul); --acao: var(--tm-acao); --suave: var(--tm-suave); --verde: var(--tm-verde); --perigo: var(--tm-perigo);
+  --moldura-fora: var(--tm-chao); --moldura: var(--tm-chao); --raio-cartao: var(--tm-raio);
+  --ob-pedra: var(--tm-cartao-2); --ob-luz: inset 0 0 0 1px var(--tm-fio); --ob-vidro: inset 0 0 0 1px var(--tm-fio);
+}
+html:root:not([data-tema="claro"]), html:root:not([data-tema="claro"]) body { background: var(--tm-chao) !important; }
+html:root:not([data-tema="claro"]) body :is(.bloco.he, .v3-heroi, .v2-heroi) { --t1: var(--tm-t1); --t2: var(--tm-t2); --t3: var(--tm-t3); --v2-texto-2: var(--tm-t1); --v2-texto-3: var(--tm-t2); --on-surface-muted: var(--tm-t2); }
+
+/* 2 · saem: a textura de rede atrás do app e o V gigante dentro do cartão (dia e noite). O símbolo pequeno do topo fica. */
+body > canvas.rede-neural { display: none !important; }
+body::before { content: none !important; }
+html:root body #tela#tela#tela#tela :is(.v2-heroi, .v3-heroi)::after { content: none !important; display: none !important; }
+
+/* 3 · o número grande: branco, junto, com o R$ e os centavos miúdos (dia e noite) */
+html:root body :is(.numero-grande, .v2-numero, .v3-numero):not(#x) { font-weight: 750; letter-spacing: var(--tm-aperto) !important; text-shadow: none !important; }
+html:root body :is(.numero-grande, .v2-numero, .v3-numero):not(#x) * { text-shadow: none !important; }
+html:root body :is(.numero-grande, .v2-numero, .v3-numero):not(#x) :is(.moeda, .cent) { font-size: var(--tm-miudo) !important; font-weight: 650 !important; letter-spacing: -0.02em !important; opacity: 1; }
+html:root body :is(.numero-grande, .v2-numero, .v3-numero):not(#x) .moeda { margin-right: 0.16em; }
+html:root:not([data-tema="claro"]) body :is(.numero-grande, .v2-numero, .v3-numero):not(#x) :is(.moeda, .cent) { color: var(--tm-t2) !important; }
+html:root[data-tema="claro"] body :is(.bloco.he, .v2-heroi, .v3-heroi) :is(.numero-grande, .v2-numero, .v3-numero) :is(.moeda, .cent) { color: #BFC7E4 !important; }
+
+/* 4 · cartões: lisos, fio de 1px, sem grão, sem brilho, sem sombra */
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela :is(.bloco, .v2-lista, .v2-heroi, .v3-heroi) { border: 1px solid var(--tm-fio) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela :is(.bloco:not(.he):not(.v2-heroi):not(.v3-heroi), .painel.v2 > .v2-lista) { background: var(--tm-cartao) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela :is(.v2-heroi, .v3-heroi, .bloco.he) { background: var(--tm-cartao-2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .bloco:not(.he):not(.v2-heroi):not(.v3-heroi)::before, html:root:not([data-tema="claro"]) body #tela#tela#tela .bloco::after,
+html:root:not([data-tema="claro"]) body #tela#tela#tela .v2-atalho::before, html:root:not([data-tema="claro"]) body #tela#tela#tela .v2-atalho::after { content: none !important; display: none !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela#tela .painel.v3 .v2-lista { border: 0 !important; background: none !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .aviso-fora .aa-linha { background: var(--tm-cartao) !important; border: 1px solid var(--tm-fio) !important; }
+
+/* 5 · dentro do cartão: sem caixa na caixa */
+html:root:not([data-tema="claro"]) body #tela#tela#tela :is(.pv-dois, .cg-nums, .casa-topo .v3-dois) > div { background: none !important; box-shadow: none !important; outline: 0 !important; border: 0 !important; border-radius: 0 !important; padding-left: 0 !important; padding-right: 0 !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .pv-dois { border-top: 1px solid var(--tm-fio) !important; padding-top: 6px; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela :is(.v2-atalho, .conta-ficha, .linha.dupla, .pessoa-cartao, .grade-cartoes:not(.pessoas) > .linha:not(.pessoa-cartao .linha), .pn-kpi, .destino-c, .opcao-conta, .c-oc, .pn-oc, .aviso:not(.sem-caixa)) { background: none !important; border: 1px solid var(--tm-fio) !important; box-shadow: none !important; border-radius: var(--tm-raio-2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .contas-cartao .conta-ficha.acesa { border-color: var(--tm-azul) !important; box-shadow: none !important; background: none !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .fala-vero { background: var(--tm-leve) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body :is(.item, .linha, .ajuste, .v2-linha, .ex-lin, .aa-linha) { border-color: var(--tm-fio); }
+
+/* 6 · botões: fio e mais nada; a ação principal é azul liso */
+html:root:not([data-tema="claro"]) body .btn:not(.primario):not(.acento):not(.sair):not(.perigo):not(.entrada):not(.saida):not(.texto):not(.activo):not(#x):not(.c-prox > *):not(.contas-cartao > *) { background: none; box-shadow: inset 0 0 0 1px var(--tm-fio); border-color: transparent; }
+html:root:not([data-tema="claro"]) body :is(.btn.primario, .btn.acento, .lancar-topo, .lancar-centro, .c-prox > .btn, .contas-cartao > .btn):not(#x) { box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body .lancar-centro:not(#x) { border-color: var(--tm-chao) !important; }
+html:root:not([data-tema="claro"]) body :is(.controle, .icone-topo, .so-rail, .fechar-x, .cal-seta, .cal-somar, .microfone, .ver-todos):not(#x):not(#y), html:root:not([data-tema="claro"]) body nav.barra a.so-rail.so-rail:not(#x):not(#y) { background: none !important; border-color: transparent !important; box-shadow: inset 0 0 0 1px var(--tm-fio) !important; }
+html:root:not([data-tema="claro"]) body .cal-somar.activo:not(#x):not(#y) { background: var(--tm-suave) !important; }
+
+/* 7 · escolhas (abas, períodos, aparência): um trilho só, e o azul suave em quem está escolhido */
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela :is(.abas.filtros, .c-lado-abas, .pn-pilulas, .pv-graf-seg, .aparencia) { background: var(--tm-trilho) !important; border: 0 !important; box-shadow: none !important; border-radius: 999px !important; padding: 3px !important; gap: 2px !important; width: max-content; max-width: 100%; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela :is(.abas.filtros .aba, .c-lado-abas .aba, .pn-pilulas button, .pv-graf-seg button, .aparencia button) { background: none !important; border: 0 !important; box-shadow: none !important; color: var(--tm-t2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela :is(.abas.filtros .aba.activo, .c-lado-abas .aba.activo, .pn-pilulas button.activo, .pn-pilulas button[aria-pressed="true"], .pv-graf-seg button.activo, .aparencia button.activo) { background: var(--tm-suave) !important; color: var(--tm-t1) !important; }
+
+/* 8 · ícones, siglas e barras */
+html:root:not([data-tema="claro"]) body :is(.ico, .item-ico, .pv-ic, .v2-sigla):not(.cor-entra):not(#x):not(#y) { background: var(--tm-trilho) !important; color: var(--tm-t1) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body :is(.ico, .item-ico, .v2-sigla).cor-entra:not(#x):not(#y) { background: rgba(53, 208, 127, 0.13) !important; color: var(--tm-verde) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body :is(.pn-trilho, .pn-meta-barra, .barra-fina, .barra-cobre, .kpi-barra):not(#x) { background: var(--tm-trilho) !important; box-shadow: none !important; height: 5px; border-radius: 3px; border: 0; }
+html:root:not([data-tema="claro"]) body :is(.pn-b-nec, .pn-meta-barra i, .barra-fina i, .barra-cobre i, .kpi-barra i):not(#x) { background: var(--tm-barra) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body :is(.pn-b-emo, .pn-p-emo, .pn-emo, .pn-legenda .l-emo):not(#x) { background: rgba(201, 202, 207, 0.42) !important; box-shadow: none !important; }
+
+/* 9 · calendário: o dia é um número no cartão; hoje é o único aceso. Saldo do dia em cinza: o sinal já diz se sobrou */
+html:root:not([data-tema="claro"]) body #tela#tela#tela .mes-cal .cal button.d { background: none !important; border-color: var(--tm-fio) !important; box-shadow: none !important; outline-color: var(--tm-t3); }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .mes-cal .cal button.d.lancou { background: var(--tm-leve) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .mes-cal .cal button.d.hoje { background: var(--tm-suave) !important; border-color: var(--tm-azul-2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .mes-cal .cal .cal-v { color: var(--tm-t2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .mes-cal .cal .cal-v.neg { color: var(--tm-t1) !important; }
+
+/* 10 · cor com trabalho: verde no dinheiro que entrou, nunca no saldo; vermelho só na conta vencida */
+html:root:not([data-tema="claro"]) body #tela#tela#tela :is(.ex-soma, .ex-soma.e) { color: var(--tm-t2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .seu-dia-trio b.neg { color: var(--tm-t1) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela :is(.v2-dois, .v3-dois, .pv-dois) > div > :first-child { color: var(--tm-t2) !important; }
+html:root:not([data-tema="claro"]) body #tela .pv87 .pv-graf-svg :is(.pg-b, .pg-e):not(#x) { fill: rgba(201, 202, 207, 0.6) !important; }
+html:root:not([data-tema="claro"]) body #tela .pv87 .pv-graf-svg :is(.pg-b.neg):not(#x) { fill: rgba(201, 202, 207, 0.34) !important; }
+html:root:not([data-tema="claro"]) body #tela .pv87 .pv-graf-svg :is(.pg-b.on, .pg-b.on.neg, .pg-e.on):not(#x) { fill: var(--tm-azul-2) !important; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .pv87 .pv-graf-leg i.e { background: var(--tm-barra) !important; }
+
+/* 11 · janelas (lançar, corrigir, perguntas, boas-vindas) e o que flutua */
+html:root:not([data-tema="claro"]) body .folha:not(#x) { background: var(--tm-cartao) !important; }
+html:root:not([data-tema="claro"]) body .folha .cabeca:not(#x) { background: var(--tm-cartao) !important; box-shadow: inset 0 -1px 0 var(--tm-fio) !important; }
+html:root:not([data-tema="claro"]) body .rodape-folha:not(#x) { background: var(--tm-cartao) !important; box-shadow: inset 0 1px 0 var(--tm-fio) !important; }
+html:root:not([data-tema="claro"]) body .tipo-seg:not(#x) { background: var(--tm-trilho) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body .teclado button:not(#x) { background: var(--tm-leve) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body .teclado button:active:not(#x) { background: var(--tm-trilho) !important; }
+html:root:not([data-tema="claro"]) body .ficha-op:not(.activo):not(#x) { background: none !important; box-shadow: inset 0 0 0 1px var(--tm-fio) !important; border-color: transparent !important; }
+html:root:not([data-tema="claro"]) body :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(#x) { background-color: var(--tm-leve) !important; border: 1px solid rgba(255, 255, 255, 0.2) !important; box-shadow: none !important; }
+html:root:not([data-tema="claro"]) body :is(input, select, textarea):focus:not(#x) { border-color: var(--tm-azul-2) !important; }
+html:root:not([data-tema="claro"]) body .desfazer:not(#x) { background: var(--tm-cartao-2) !important; border: 1px solid var(--tm-fio) !important; box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.75) !important; }
+html:root:not([data-tema="claro"]) body .portao:not(#x) { background: var(--tm-chao) !important; }
+
+/* 12 · o menu de baixo do celular */
+@media (max-width: 1179px) { html:root:not([data-tema="claro"]) body nav.barra:not(#x) { background: var(--tm-chao) !important; box-shadow: inset 0 1px 0 var(--tm-fio) !important; border-top: 0; } }
+
+/* 13 · acertos vistos na foto */
+/* número médio (linha do Início): o miúdo não pode sumir */
+html:root body #tela#tela .painel.inicio.v3 .contas-cartao > .numero-grande.valor-medio:not(#x) :is(.moeda, .cent) { font-size: 12px !important; }
+/* a linha da pessoa mora dentro do cartão dela: sem segunda caixa */
+html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .pessoa-cartao .linha { border: 0 !important; border-top: 1px solid var(--tm-fio) !important; border-radius: 0 !important; background: none !important; }
+/* a casa: entrou e saiu lado a lado, separados pelo fio, como no Painel */
+html:root:not([data-tema="claro"]) body #tela#tela#tela .casa-topo .v3-dois { border-top: 1px solid var(--tm-fio); margin-top: 10px; padding-top: 4px; }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .casa-topo .v3-dois > div { flex-direction: column !important; align-items: flex-start !important; display: flex; }
+/* a régua das contas */
+html:root:not([data-tema="claro"]) body #tela#tela#tela .v3-regua .rg-c { background: var(--tm-cartao) !important; border-color: var(--tm-fio) !important; box-shadow: none !important; }
+/* toda escolha fala a mesma língua: azul suave. "Saiu" e "Entrou" seguem branco e verde, que dizem o tipo */
+html:root:not([data-tema="claro"]) body :is(.periodo.activo, .pag-n.activo, .ficha-op.activo, .btn.escolha.activo):not(#x):not(#y) { background: var(--tm-suave) !important; color: var(--tm-t1) !important; border-color: transparent !important; box-shadow: inset 0 0 0 1px var(--tm-azul-2) !important; }
+html:root:not([data-tema="claro"]) body .ficha-op.activo svg.traco:not(#x):not(#y) { color: var(--tm-t1) !important; }
+html:root:not([data-tema="claro"]) body .periodos:not(#x) { background: var(--tm-trilho) !important; box-shadow: none !important; border: 0 !important; }
+html:root:not([data-tema="claro"]) body .periodo.activo:not(#x):not(#y) { box-shadow: none !important; }
+/* título de cartão: o mesmo peso e o mesmo branco em todo lugar */
+html:root:not([data-tema="claro"]) body #tela#tela#tela :is(.titulo-cartao, .pn-titulo, .v2-titulo, .revisao .seu-dia-cab .rotulo) { color: var(--tm-t1) !important; font-weight: 650 !important; letter-spacing: -0.01em; }
+@media (min-width: 1180px) { html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .c-lado > .c-lado-abas { width: 100%; } }
+@media (max-width: 767px) { html:root:not([data-tema="claro"]) body #tela#tela#tela#tela#tela .pn-pilulas { width: 100%; } html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .pn-pilulas button { flex: 1 1 auto; } }
+html:root:not([data-tema="claro"]) body #tela#tela#tela .c-lado > .c-lado-abas .aba { justify-content: center; text-align: center; }
+@media (max-width: 767px) { html:root:not([data-tema="claro"]) body #tela#tela#tela#tela .pessoa-cartao { border: 0 !important; border-radius: 0 !important; } }
+@media (max-width: 374px) { html:root body #tela#tela#tela#tela .pv87 .pv-cat-nome small { white-space: normal; overflow: visible; } }
+
+/* ═══ v103 · O PAINEL COMPLETO (20/12 17h04, escolha dele: "2") ═══
+   A foto aprovada: casa/_referencias/aprovadas/2026-12-20-painel-2. As cores vêm das variáveis do tema (v102). */
+.pd { --pd-t1: var(--tm-t1); --pd-t2: var(--tm-t2); --pd-t3: var(--tm-t3); --pd-fio: var(--tm-fio); --pd-trilho: var(--tm-trilho); --pd-barra: var(--tm-barra); --pd-azul: var(--tm-azul); --pd-azul-2: var(--tm-azul-2); --pd-area: var(--tm-area); --pd-fundo: var(--tm-cartao); --pd-perigo: var(--tm-perigo); }
+.pd .pd-he { --pd-fundo: var(--tm-cartao-2); }
+html[data-tema="claro"] .pd { --pd-t1: #111214; --pd-t2: #4A4B50; --pd-t3: #6A6B71; --pd-fio: rgba(17, 18, 20, 0.13); --pd-trilho: rgba(17, 18, 20, 0.08); --pd-barra: #3A3B40; --pd-azul: #183495; --pd-azul-2: #183495; --pd-area: rgba(24, 52, 149, 0.16); --pd-fundo: #FFFFFF; --pd-perigo: #C9261B; }
+html[data-tema="claro"] .pd .pd-he { --pd-t1: #F2F2F3; --pd-t2: #C9D0EA; --pd-t3: #A3AED6; --pd-fio: rgba(255, 255, 255, 0.2); --pd-trilho: rgba(255, 255, 255, 0.12); --pd-barra: #C9CACF; --pd-azul: #5B7BF0; --pd-azul-2: #A9BAFF; --pd-area: rgba(124, 151, 245, 0.34); --pd-fundo: #05113B; }
+.pd, .pd * { min-width: 0; }
+html body #tela#tela#tela .pd { display: grid; gap: 14px; }
+html body #tela#tela#tela .pd .pd-olhada { position: relative; display: grid; gap: 14px; }
+html body #tela#tela#tela .pd .pd-cima, html body #tela#tela#tela .pd .pd-tres { display: grid; gap: 14px; }
+html body #tela#tela#tela .pd .bloco { margin: 0; }
+html body #tela#tela#tela .pd :is(.pd-he, .pd-dia, .pd-cx) { display: flex; flex-direction: column; padding: 15px 20px 14px; }
+html body #tela#tela#tela .pd .pd-he { padding: 18px 18px 10px; }
+html body #tela#tela#tela .pd :is(.pd-he, .pd-dia) > .rotulo { display: block; font-size: 13px; font-weight: 500; color: var(--pd-t2); margin: 0; letter-spacing: 0; text-transform: none; }
+html body #tela#tela#tela .pd .pd-num { font-size: 50px; line-height: 1; margin: 5px 0 9px; white-space: nowrap; }
+html body #tela#tela#tela .pd .pd-num.longo { font-size: 38px; }
+html body #tela#tela#tela .pd .pd-num2 { font-size: 44px; line-height: 1; margin: 4px 0 3px; white-space: nowrap; }
+html body #tela#tela#tela .pd .pd-frase { margin: 0; font-size: 15px; line-height: 1.4; color: var(--pd-t2); font-weight: 500; }
+html body #tela#tela#tela .pd .pd-frase b { color: var(--pd-t1); font-weight: 650; }
+html body #tela#tela#tela .pd .pd-sub { margin: 0; font-size: 12px; line-height: 1.4; color: var(--pd-t3); }
+html body #tela#tela#tela .pd .pd-graf { position: relative; margin: 0; padding: 0; border: 0; background: none; touch-action: pan-y; }
+html body #tela#tela#tela .pd .pd-svg { position: absolute; inset: 0; overflow: visible; }
+html body #tela#tela#tela .pd .pd-svg svg { display: block; overflow: visible; width: auto; max-width: none; }
+html body #tela#tela#tela .pd #pd-g1 { height: 232px; margin-top: 12px; }
+html body #tela#tela#tela .pd #pd-g2 { height: 122px; margin: 12px 0 8px; }
+html body #tela#tela#tela .pd #pd-g3 { height: 152px; }
+.pd .pd-svg text { font: 500 12px Inter, sans-serif; fill: var(--pd-t3); paint-order: stroke; stroke: var(--pd-fundo); stroke-width: 5px; stroke-linejoin: round; font-variant-numeric: tabular-nums; }
+.pd .pd-svg text.pd-f { font-weight: 650; fill: var(--pd-t1); }
+.pd .pd-svg text.pd-hoje { font-weight: 650; fill: var(--pd-azul-2); }
+.pd .pd-d0 { stop-color: var(--pd-area); } .pd .pd-d1 { stop-color: var(--pd-area); stop-opacity: 0; }
+.pd .pd-grade { stroke: var(--pd-trilho); } .pd .pd-zero { stroke: var(--pd-fio); } .pd .pd-haste { stroke: var(--pd-fio); } .pd .pd-mira { stroke: var(--pd-t3); }
+.pd .pd-guia { stroke: var(--pd-azul-2); stroke-opacity: 0.55; }
+.pd .pd-linha { fill: none; stroke: var(--pd-t1); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.pd .pd-prev { fill: none; stroke: var(--pd-t3); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+.pd .pd-conta { fill: var(--pd-fundo); stroke: var(--pd-t1); stroke-width: 2; } .pd .pd-fim { fill: var(--pd-t1); }
+.pd .pd-halo { fill: var(--pd-azul); fill-opacity: 0.35; } .pd .pd-ponto { fill: var(--pd-azul-2); stroke: var(--pd-t1); stroke-width: 2; }
+html[data-tema="claro"] .pd .pd-he .pd-ponto { fill: #FFFFFF; stroke: var(--pd-azul-2); }
+.pd .pd-b { fill: var(--pd-barra); fill-opacity: 0.38; } .pd .pd-b.alto { fill-opacity: 0.95; } .pd .pd-b.hoje { fill: var(--pd-azul-2); fill-opacity: 1; }
+.pd .pd-b.mes { fill-opacity: 0.6; } .pd .pd-b.mes.neg { fill-opacity: 0.35; } .pd .pd-b.mes.hoje { fill-opacity: 1; }
+.pd .pd-b.prev { fill: var(--pd-azul); fill-opacity: 0.3; stroke: var(--pd-azul-2); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.pd .pd-corte { fill: var(--pd-fundo); } .pd .pd-limite { stroke: var(--pd-t1); stroke-opacity: 0.7; stroke-dasharray: 3 5; }
+.pd .pg-realce { fill: var(--pd-trilho); } .pd .pg-alvo { fill: transparent; cursor: pointer; }
+html body #tela#tela#tela .pd .pd-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 10px; }
+html body #tela#tela#tela .pd .pd-cab h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--pd-t1); text-transform: none; }
+html body #tela#tela#tela .pd .pd-cab small { font-size: 12px; color: var(--pd-t3); font-weight: 500; text-align: right; }
+html body #tela#tela#tela .pd .pd-v { font-size: 14px; font-weight: 650; white-space: nowrap; color: var(--pd-t1); font-variant-numeric: tabular-nums; }
+html body #tela#tela#tela .pd .pd-lista { display: grid; flex: 1; }
+html body #tela#tela#tela .pd .pd-lin { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--pd-fio); }
+html body #tela#tela#tela .pd .pd-nome { font-size: 14px; line-height: 1.25; color: var(--pd-t1); overflow-wrap: break-word; }
+html body #tela#tela#tela .pd .pd-nome b { font-weight: 550; } html body #tela#tela#tela .pd .pd-nome small { font-size: 12px; color: var(--pd-t3); white-space: nowrap; }
+html body #tela#tela#tela .pd .pd-nome small.pd-venceu { color: var(--pd-perigo); }
+html body #tela#tela#tela .pd .pd-mais { display: flex; align-items: center; font-size: 12.5px; color: var(--pd-t2); border-top: 1px solid var(--pd-fio); min-height: 44px; text-decoration: none; }
+html body #tela#tela#tela .pd .pd-vazio { margin: 0; font-size: 14px; line-height: 1.45; color: var(--pd-t2); }
+html body #tela#tela#tela .pd .pd-cats { display: grid; gap: 4px; align-content: space-between; flex: 1; }
+html body #tela#tela#tela .pd .pd-cat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; width: 100%; padding: 3px 0; margin: 0; border: 0; background: none; box-shadow: none; text-align: left; color: inherit; cursor: pointer; font: inherit; border-radius: 6px; }
+html body #tela#tela#tela .pd .pd-cat .pd-tri { grid-column: 1 / -1; display: block; height: 5px; margin: 6px 0 0; border-radius: 3px; background: var(--pd-trilho); overflow: hidden; }
+html body #tela#tela#tela .pd .pd-cat .pd-tri > span { display: block; height: 100%; border-radius: 3px; background: var(--pd-barra); }
+html body #tela#tela#tela .pd .pd-cat.alto .pd-tri > span { background: var(--pd-azul-2); }
+html body #tela#tela#tela .pd .pd-cat.activo .pd-nome b { text-decoration: underline; text-underline-offset: 3px; }
+.pd .pd-cat:focus-visible { outline: 2px solid var(--pd-azul-2); outline-offset: 3px; }
+
+/* o seletor de período: em cima no celular; dentro do cartão grande, à direita, no computador */
+html body #tela#tela#tela .pd .pd-periodo { display: grid; gap: 8px; margin: 0; }
+html body #tela#tela#tela#tela .pd :is(.pv-cat-nome, .pv-el-nome) :is(b, small) { white-space: normal; overflow: visible; overflow-wrap: break-word; }   /* nome comprido desce de linha, não vira "…" */
+/* embaixo da primeira tela: entrou, saiu e o que sobrou até hoje */
+html body #tela#tela#tela .pd .pd-ate { padding: 16px 20px; display: grid; gap: 12px; }
+html body #tela#tela#tela .pd .pd-ate .pn-janela { margin: 0; text-align: left; font-size: 13px; color: var(--pd-t2); }
+html body #tela#tela#tela#tela .pd .pd-ate .pv-dois, html body #tela#tela#tela#tela .pd .pd-ate .pv-dois.tres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; border: 0 !important; padding: 0 !important; margin: 0; }
+html body #tela#tela#tela#tela .pd .pd-ate .pv-dois > div { background: none !important; box-shadow: none !important; outline: 0 !important; border: 0 !important; padding: 0 !important; min-width: 0; }
+html body #tela#tela#tela .pd .pd-ate .pv-dois span:first-child { display: block; font-size: 13px; color: var(--pd-t2) !important; }
+html body #tela#tela#tela .pd .pd-ate .pv-dois b { font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html body #tela#tela#tela .pd .pd-ate .pv-dois .pv-numero { display: inline; font-size: 17px; line-height: inherit; margin: 0; letter-spacing: normal !important; }
+html body #tela#tela#tela .pd .pd-ate .pv-comp { margin: 0; color: var(--pd-t2); }
+
+@media (min-width: 1000px) {
+  html body #tela#tela#tela .pd .pd-cima { grid-template-columns: minmax(0, 2.55fr) minmax(0, 1fr); }
+  html body #tela#tela#tela .pd :is(.pd-he, .pd-dia) { height: clamp(312px, 42vh, 430px); }
+  html body #tela#tela#tela .pd .pd-he { padding: 16px 22px 8px; }
+  html body #tela#tela#tela .pd .pd-num { font-size: 54px; margin: 4px 0 8px; }
+  html body #tela#tela#tela .pd .pd-num.longo { font-size: 44px; }
+  html body #tela#tela#tela .pd #pd-g1 { flex: 1; height: auto; min-height: 0; margin-top: 4px; }
+  html body #tela#tela#tela .pd #pd-g2 { flex: 1; height: auto; min-height: 0; margin: 14px 0 10px; }
+  html body #tela#tela#tela .pd .pd-tres { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); }
+  html body #tela#tela#tela .pd .pd-cx { height: 213px; }
+  html body #tela#tela#tela .pd #pd-g3 { flex: 1; height: auto; min-height: 0; }
+  html body #tela#tela#tela .pd .pd-lin { min-height: 0; } html body #tela#tela#tela .pd .pd-mais { min-height: 26px; padding-top: 4px; }
+  html body #tela#tela#tela .pd .pd-lista.tem-mais { grid-template-rows: repeat(3, minmax(0, 1fr)) auto; }
+}
+/* o seletor só mora dentro do cartão grande quando há largura para ele ao lado do número (medido: em 1024 cobria o número) */
+@media (min-width: 1180px) {
+  html body #tela#tela#tela .pd .pd-periodo { position: absolute; z-index: 3; top: 16px; right: calc((100% - 14px) / 3.55 + 14px + 22px); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 14px; width: 500px; }
+  html body #tela#tela#tela .pd .pd-periodo .pv-datas { display: flex; align-items: center; gap: 4px; width: auto; }
+  html body #tela#tela#tela .pd .pd-periodo .pv-datas > span { min-width: 0; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--pd-t2); }
+  html body #tela#tela#tela#tela .pd .pd-periodo .pn-seta { width: 32px; height: 32px; min-width: 32px; min-height: 32px; border: 0 !important; background: none !important; box-shadow: none !important; }
+  html body #tela#tela#tela#tela .pd .pd-periodo .pv-pilulas button { padding: 0 13px; min-height: 30px; height: 30px; font-size: 13px; }
+  html body #tela#tela#tela .pd .pd-periodo .pn-desde { flex-basis: auto; margin: 0; justify-content: flex-end; font-size: 13px; }
+  html body #tela#tela#tela#tela .pd .pd-ate .pv-dois, html body #tela#tela#tela#tela .pd .pd-ate .pv-dois.tres { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* de dia o cartão grande é azul: o seletor que mora em cima dele fala a língua dele */
+  html[data-tema="claro"] body #tela#tela#tela#tela .pd .pd-periodo .pv-datas > span, html[data-tema="claro"] body #tela#tela#tela#tela .pd .pd-periodo .pn-seta { color: #F2F2F3; }
+  html[data-tema="claro"] body #tela#tela#tela#tela .pd .pd-periodo .pv-pilulas { background: rgba(255, 255, 255, 0.1) !important; border: 0 !important; box-shadow: none !important; }
+  html[data-tema="claro"] body #tela#tela#tela#tela .pd .pd-periodo .pv-pilulas button { background: none !important; color: #C9D0EA !important; border: 0 !important; box-shadow: none !important; }
+  html[data-tema="claro"] body #tela#tela#tela#tela .pd .pd-periodo .pv-pilulas button.activo { background: rgba(255, 255, 255, 0.2) !important; color: #FFFFFF !important; }
+  html[data-tema="claro"] body #tela#tela#tela#tela .pd .pd-periodo .pn-desde :is(label, small) { color: #C9D0EA; }
+}

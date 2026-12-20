@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 101;
+const VERSAO = 103;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1129,7 +1129,7 @@ function desenhar() {
   aparaListas();
   aparaAtalhos();
   caberPainel();
-  if (r === 'painel') ligarGraficoPainel();   // v87: o balão do gráfico mês a mês
+  if (r === 'painel') { ligarPainel103(); ligarGraficoPainel(); }   // v87: o balão do gráfico mês a mês
   paginarTudo();
   // v80: veio do Início tocando num destino: o Painel abre já nos lançamentos daquela categoria
   // (ou, pelo "Mais N destinos", em "Para onde foi").
@@ -1811,10 +1811,6 @@ function abrirSignifica() {
   const item = function (t, d) { return '<div class="sig-item"><b>' + t + '</b><p class="frase">' + d + '</p></div>'; };
   abrirForm('O que significa',
     item('Sobrou', 'O que entrou menos o que saiu no período que você escolheu (Hoje, Mês ou Outro dia). Conta fixa paga num dia não entra no Sobrou daquele dia: ela pertence ao mês.') +
-    item('Folga Real', 'O dia fechou com sobra e o mês está no positivo.') +
-    item('Modo Recuperação', 'O dia sobrou, mas o período ainda está abaixo de zero. O Vero mostra quanto falta para zerar.') +
-    item('Contenção', 'O dia não sobrou e o período está abaixo de zero. Vale depois que o dinheiro do período entrou, ou desde o primeiro dia para quem recebe por dia. O Vero mostra quanto por dia empata até o fim do período.') +
-    item('Esperando a entrada', 'Ainda não entrou dinheiro neste período. O Vero só mostra o que já saiu e espera a entrada para fazer a conta.') +
     item('Somar dias', 'No calendário do Início, toque em "Somar dias" (ou segure o dedo num dia) e marque os dias: o Vero soma o que entrou e saiu neles.'),
     function () { fecharFolhas(); }, 'Entendi');
 }
@@ -1900,7 +1896,7 @@ function heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) {
   const cor = e === 'recuperacao' || e === 'contencao' || e === 'esperando' ? '' : ficou > 0 ? ' verde' : '';
   return '<section class="v2-heroi' + (e ? ' modo-' + e : '') + (e === 'folga' ? ' ganho' : '') + (pulso ? ' pulso' : '') + '" aria-label="Sobrou ' + esc(p.quando) + '">' +
     '<div class="v2-heroi-cabeca"><span class="v2-heroi-rotulo">Sobrou ' + p.quando + '</span>' +
-      (e && !(e === 'folga' && n.livre < 0) ? '<span class="v2-selo ' + e + '"><i></i>' + NOME_ESTADO[e] + '</span>' : '') +
+      // v102 (20/12 14h20, ele: "essas contenção" sai): sem selo do dia; a frase embaixo já diz o que fazer
       botaoSignifica() + '</div>' +
     '<div class="v2-numero' + cor + '">' + (ficou > 0 ? '+' : ficou < 0 ? '−' : '') + numeroGrande(Math.abs(ficou)) + '</div>' +
     '<div class="v2-dois">' +
@@ -2011,7 +2007,7 @@ function heroiPCv3(n, p, r, ficou, est, pode, pulso) {
     sub = r.entradas ? Math.max(0, Math.round(ficou / r.entradas * 100)) + '% do que entrou ficou.' : 'Nada entrou ' + p.curto + '.';
   }
   return '<section class="bloco v3-heroi' + (pulso ? ' pulso' : '') + (e ? ' modo-' + e : '') + '">' +
-    '<div class="v3-heroi-cabeca"><span class="v3-rot">Sobrou ' + p.quando + '</span>' + (e && !(e === 'folga' && n.livre < 0) ? '<span class="v3-selo ' + e + '"><i></i>' + NOME_ESTADO[e] + '</span>' : '') + botaoSignifica() + '</div>' +
+    '<div class="v3-heroi-cabeca"><span class="v3-rot">Sobrou ' + p.quando + '</span>' + botaoSignifica() + '</div>' +
     '<div class="v3-numero">' + (ficou > 0 ? '+' : ficou < 0 ? '−' : '') + numeroGrande(Math.abs(ficou)) + '</div>' +
     '<div class="v3-dois">' +
       '<div><span>Entrou</span><b>' + (r.entradas ? '+' : '') + dinheiro(r.entradas) + '</b></div>' +
@@ -3178,7 +3174,6 @@ function pintarLancamentos() {
    contasAtrasadas, abertos e falta (o que ainda vem) e lancamentosDoFiltro (a lista). O Painel só agrupa para desenhar.
    Ícones: um desenho por categoria, todos na cor de ação. A forma distingue, a cor não (regra da marca).
    Nada da vida de teste fica fixo: nomes vêm dos lançamentos de quem usa. */
-let pnVistaGraf = 'sobrou', pnGrafLargo = null;
 const SEMANA_LONGA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 function pnIcone(nome, tipo) {
   return '<span class="pv-ic" aria-hidden="true">' + icone(tipo === 'entrada' ? 'entrou' : iconeDoGasto(nome)) + '</span>';
@@ -3215,91 +3210,356 @@ function mesesDoGrafico(P, n) {
   for (let k = n - 1; k >= 0; k--) { const m = mesSomado(fim, -k); if (m >= ini) lista.push(m); }
   return lista;
 }
-function graficoPainel(P) {
-  const largo = window.innerWidth >= 700;
-  pnGrafLargo = largo;
-  const W = largo ? 600 : 330, H = largo ? 172 : 156;
-  const meses = mesesDoGrafico(P, largo ? 15 : 12);
-  const h = hoje(), mesHoje = mesDe(h), deM = mesDe(P.de), ateM = mesDe(P.ate > h ? h : P.ate);
-  const par = pnVistaGraf === 'par';
-  const seg = '<div class="pv-graf-seg" role="group" aria-label="O que o gráfico mostra">' +
-    [['sobrou', 'Sobrou'], ['par', 'Entrou e saiu']].map(function (o) {
-      const on = (par ? 'par' : 'sobrou') === o[0];
-      return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-graf" data-ref="' + o[0] + '">' + o[1] + '</button>';
-    }).join('') + '</div>';
-  const tit = par ? 'Entrou e saiu, mês a mês' : 'Quanto sobrou, mês a mês';
-  if (meses.length < 2) {
-    return '<div class="pv-graf"><div class="pv-graf-cab"><h3 class="pv-graf-tit">Quanto sobrou, mês a mês</h3></div>' +
-      '<p class="pv-graf-vazio">Quando houver mais de um mês de registros, cada mês aparece aqui, lado a lado.</p></div>';
-  }
-  const R = meses.map(function (m) { const r = resumoDoMes(m); return { m: m, e: r.entradas, s: r.saidas, v: r.resultado }; });
-  // a média dos meses inteiros antes deste (até 12): a régua do "normal" da casa
-  const inteiros = R.filter(function (x) { return x.m < mesHoje; }).slice(-12);
-  const media = !par && inteiros.length >= 3 ? Math.round(inteiros.reduce(function (a, x) { return a + x.v; }, 0) / inteiros.length) : null;
-  const slot = W / R.length, base0 = H - 30, topo = 22;
-  let svg = '', rot = '';
-  const acesos = R.filter(function (x) { return x.m >= deM && x.m <= ateM; });
-  if (!par) {
-    const alto = Math.max(1, Math.max.apply(null, R.map(function (x) { return x.v; }).concat([0, media || 0]))),
-      baixo = Math.min(0, Math.min.apply(null, R.map(function (x) { return x.v; })));
-    const Y = function (v) { return topo + (alto - v) / (alto - baixo) * (base0 - topo); };
-    const zero = Y(0), bw = Math.min(largo ? 22 : 15, slot * 0.56);
-    svg += '<line x1="0" x2="' + W + '" y1="' + zero.toFixed(1) + '" y2="' + zero.toFixed(1) + '" class="pg-zero"></line>';
-    R.forEach(function (x, i) {
-      const cx = i * slot + slot / 2, on = x.m >= deM && x.m <= ateM, y1 = Y(Math.max(x.v, 0)), y2 = Y(Math.min(x.v, 0));
-      const alt = Math.max(2, y2 - y1);
-      svg += '<rect class="pg-b' + (on ? ' on' : '') + (x.v < 0 ? ' neg' : '') + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + (x.v < 0 ? zero : zero - alt).toFixed(1) +
-        '" width="' + bw.toFixed(1) + '" height="' + alt.toFixed(1) + '" rx="4"></rect>';
-    });
-    if (media !== null) {
-      const ym = Y(media).toFixed(1);
-      svg += '<line x1="0" x2="' + W + '" y1="' + ym + '" y2="' + ym + '" class="pg-media"></line>';
-    }
-    if (acesos.length === 1) {
-      const x = acesos[0], i = R.indexOf(x), cx = i * slot + slot / 2, fim = i >= R.length - 3, ini = i <= 1;
-      const txt = (x.v < 0 ? '−' : '') + dinheiro(Math.abs(x.v)) + (x.m === mesHoje ? ' até o dia ' + diaDe(h) : '');
-      svg += '<text class="pg-v" x="' + (fim ? cx + bw / 2 : ini ? cx - bw / 2 : cx).toFixed(1) + '" y="' + (Y(Math.max(x.v, 0)) - 8).toFixed(1) +
-        '" text-anchor="' + (fim ? 'end' : ini ? 'start' : 'middle') + '">' + esc(txt) + '</text>';
-    }
-  } else {
-    const alto = Math.max(1, Math.max.apply(null, R.map(function (x) { return Math.max(x.e, x.s); })));
-    const Y = function (v) { return topo + (alto - v) / alto * (base0 - topo); };
-    const bw = Math.min(largo ? 13 : 9, slot * 0.28);
-    svg += '<line x1="0" x2="' + W + '" y1="' + base0 + '" y2="' + base0 + '" class="pg-zero"></line>';
-    R.forEach(function (x, i) {
-      const cx = i * slot + slot / 2, on = x.m >= deM && x.m <= ateM;
-      svg += '<rect class="pg-e' + (on ? ' on' : '') + '" x="' + (cx - bw - 1).toFixed(1) + '" y="' + Y(x.e).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, base0 - Y(x.e)).toFixed(1) + '" rx="3"></rect>' +
-        '<rect class="pg-s' + (on ? ' on' : '') + '" x="' + (cx + 1).toFixed(1) + '" y="' + Y(x.s).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, base0 - Y(x.s)).toFixed(1) + '" rx="3"></rect>';
-    });
-  }
-  R.forEach(function (x, i) {
-    const cx = (i * slot + slot / 2).toFixed(1), on = x.m >= deM && x.m <= ateM, mm = Number(x.m.slice(5, 7));
-    rot += '<text class="pg-mes' + (on ? ' on' : '') + '" x="' + cx + '" y="' + (H - 14) + '" text-anchor="middle">' + MESES_CURTOS[mm - 1] + '</text>';
-    if (mm === 1 || i === 0) rot += '<text class="pg-ano" x="' + cx + '" y="' + (H - 1) + '" text-anchor="middle">' + x.m.slice(0, 4) + '</text>';
-    rot += '<rect class="pg-alvo" data-i="' + i + '" x="' + (i * slot).toFixed(1) + '" y="0" width="' + slot.toFixed(1) + '" height="' + H + '"></rect>';
+/* ── v103 · O PAINEL COMPLETO (20/12 17h04, escolha dele entre três: "2") ─────────────────────────────────────────
+   O desenho aprovado: casa/_referencias/aprovadas/2026-12-20-painel-2. Cinco blocos numa tela do PC: o livre com a linha
+   do mês; quanto pode gastar por dia; as contas que vêm; para onde foi; quanto sobrou mês a mês. Embaixo continua o que
+   o Painel já tinha (entrou e saiu, todas as categorias, o que ainda vem, tudo linha a linha).
+   ⭐ UMA FONTE: o livre, o limite e o que falta pagar saem de calc(); o resto, das funções de sempre. A única conta nova
+   é previsaoDoPeriodo, e só ela diz como o mês fecha: a frase, a linha tracejada e a barra do mês leem daqui. */
+const PD_DIAS_MIN = 7;   // com menos de uma semana de registro, ritmo é chute: não se promete nada
+/** Gasto do dia a dia (a regra do gastoDeHoje: sem conta fixa e sem empréstimo), por data. */
+function gastoLivrePorDia(de, ate) {
+  const por = {};
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo !== 'saida' || l.data < de || l.data > ate || l.conta || l.emprestimo || emprestimoDeOrigem(l)) return;
+    por[l.data] = (por[l.data] || 0) + l.centavos;
   });
-  const leg = par ? '<span><i class="e"></i>entrou</span><span><i class="s"></i>saiu</span>'
-    : media !== null ? '<span><i class="tr"></i>média de ' + inteiros.length + ' meses: ' + dinheiro(media) + '</span>' : '';
-  const dados = R.map(function (x) { return [x.m, x.e, x.s]; });
-  const resumo = R.map(function (x) { return MESES[Number(x.m.slice(5, 7)) - 1] + ' de ' + x.m.slice(0, 4) + ': sobrou ' + dinheiro(x.v); }).join('; ');
-  return '<div class="pv-graf" data-meses=\'' + esc(JSON.stringify(dados)) + '\' data-w="' + W + '">' +
-    '<div class="pv-graf-cab"><h3 class="pv-graf-tit">' + tit + '</h3>' + seg + '</div>' +
-    '<svg class="pv-graf-svg' + (par ? ' par' : '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(tit + '. ' + resumo) + '">' +
-      '<rect class="pg-realce" x="0" y="0" width="' + slot.toFixed(1) + '" height="' + (H - 20) + '" rx="8" opacity="0"></rect>' + svg + rot + '</svg>' +
-    '<div class="pv-graf-leg">' + leg + '<span class="pv-graf-dica">' + (largo ? 'passe o mouse num mês; clique para abrir' : 'toque num mês') + '</span></div>' +
-    '<div class="pv-dica" id="pv-dica" role="status" aria-live="polite"></div></div>';
+  return por;
+}
+function somaDe(o) { return Object.keys(o).reduce(function (a, k) { return a + o[k]; }, 0); }
+/** Como o período fecha. `pior` = só com o que já entrou; `fecha` = contando o que costuma entrar (quem recebe por dia)
+    ou o que está marcado para entrar. É estimativa: nunca entra no livre nem no limite do dia. */
+function previsaoDoPeriodo(n) {
+  const h = hoje(), fim = n.ciclo.ate, resto = Math.max(0, diasEntre(h, fim));
+  const trinta = somaDias(h, -29), prim = primeiroDia(), ini = prim > trinta ? prim : trinta, dias = diasEntre(ini, h) + 1;
+  const p = { resto: resto, tem: resto > 0 && dias >= PD_DIAS_MIN, ritmo: 0, entraDia: 0, marcadas: [], modo: '', fecha: n.livre, pior: n.livre };
+  if (!p.tem) return p;
+  p.ritmo = somaDe(gastoLivrePorDia(ini, h)) / dias;
+  const porDia = recebe() === 'dia' || (!recebe() && padraoRendaDiaria().tem);
+  const entrou = lancamentosVistos().reduce(function (a, l) {
+    return l.tipo === 'entrada' && l.data >= ini && l.data <= h && !l.emprestimo && !emprestimoDeOrigem(l) ? a + l.centavos : a;
+  }, 0);
+  const marcadas = aReceberProgramado().filter(function (x) { return x.data >= h && x.data <= fim; });
+  const somaMarcadas = marcadas.reduce(function (a, x) { return a + x.centavos; }, 0), media = porDia ? entrou / dias : 0;
+  let entra = 0;
+  if (media * resto > somaMarcadas) { p.modo = 'dia'; p.entraDia = media; entra = media * resto; }   // nunca os dois: o marcado já está na média
+  else if (somaMarcadas) { p.modo = 'marcado'; p.marcadas = marcadas; entra = somaMarcadas; }
+  p.pior = Math.round(n.livre - p.ritmo * resto);
+  p.fecha = Math.round(n.livre - p.ritmo * resto + entra * (100 - reservaPct()) / 100);
+  return p;
+}
+/** "uns R$ 270": estimativa não tem centavo. */
+function unsReais(c) { const a = Math.abs(c); return a < 10000 ? Math.round(a / 100) * 100 : Math.round(a / 1000) * 1000; }
+function semCentavos(c) { return S.config.oculto ? 'R$ ••••' : (c < 0 ? '−' : '') + 'R$ ' + Math.round(Math.abs(c) / 100).toLocaleString('pt-BR'); }
+function nomeDoPeriodoCurto(n) { return cicloLigado() ? oPeriodo() : nomeDoMes(n.mes); }
+function frasePrevisao(n, p) {
+  const q = nomeDoPeriodoCurto(n), b = function (c) { return '<b class="sem-quebra">' + semCentavos(c) + '</b>'; };
+  if (!p.resto) return 'Hoje fecha ' + q + '.';
+  if (!p.tem) return 'Com uma semana de registros, aparece aqui como ' + q + ' fecha.';
+  const abre = p.modo === 'dia' ? 'No ritmo em que entra e sai' : p.modo === 'marcado' ? 'Com o que está marcado para entrar' : 'No seu ritmo';
+  const v = unsReais(p.fecha), pior = unsReais(p.pior);
+  if (!v) return abre + ', ' + q + ' fecha no zero a zero.';
+  if (p.fecha > 0) return abre + ', ' + q + ' fecha com uns ' + b(v) + ' de sobra.' + (p.modo && p.pior < 0 && pior ? ' Sem entrar mais nada, faltam uns ' + b(pior) + '.' : '');
+  return abre + ', ' + q + ' fecha com uns ' + b(v) + ' faltando.' + (!p.modo && n.limite > 0 ? ' Com ' + b(n.limite) + ' por dia, fecha certo.' : '');
+}
+
+/* ── a linha do período: entrou − saiu, somado dia a dia; depois de hoje, a previsão com as contas no dia delas ── */
+function serieDoPainel(P, doCalc, n, p) {
+  const h = hoje(), ds = [], por = {}, v = [], contas = [];
+  for (let d = P.de; d <= P.ate; d = diaSeguinte(d)) ds.push(d);
+  lancamentosVistos().forEach(function (l) {
+    if (l.data < P.de || l.data > P.ate) return;
+    const x = por[l.data] || (por[l.data] = { e: 0, s: 0 });
+    if (l.tipo === 'entrada') x.e += l.centavos; else x.s += l.centavos;
+  });
+  let e = 0, s = 0, iHoje = -1;
+  ds.forEach(function (d, i) {
+    if (d > h) return;
+    if (por[d]) { e += por[d].e; s += por[d].s; }
+    v[i] = e - s - (doCalc ? reservaSobre(e) : 0); iHoje = i;
+  });
+  const serie = { ds: ds, v: v, iHoje: iHoje, vem: doCalc && iHoje >= 0 && iHoje < ds.length - 1, contas: contas, por: por, entram: {} };
+  if (!serie.vem) return serie;
+  // o que sai depois de hoje, no dia em que sai; o vencido e o que vence hoje pesam amanhã
+  const ult = ds.length - 1, tira = {}, poe = {}, i0 = iHoje + 1;
+  const onde = function (d) { return Math.min(ult, Math.max(i0, ds.indexOf(d) < 0 ? (d > ds[ult] ? ult : i0) : ds.indexOf(d))); };
+  const conta = function (d, nome, c) { const i = onde(d); tira[i] = (tira[i] || 0) + c; const g = contas.find(function (x) { return x.i === i; }); if (g) { g.n++; g.c += c; } else contas.push({ i: i, nome: nome, c: c, n: 1 }); };
+  contasAtrasadas().forEach(function (x) { conta(x.venc, x.conta.nome, x.centavos); });
+  contasDoCiclo().forEach(function (x) { conta(x.venc, x.c.nome, x.centavos); });
+  abertos('peguei').forEach(function (x) { if (!x.prometida || x.prometida <= n.ciclo.ate) conta(x.prometida || ds[ult], x.pessoa, falta(x)); });
+  p.marcadas.forEach(function (x) { const i = onde(x.data); poe[i] = (poe[i] || 0) + x.centavos; serie.entram[i] = (serie.entram[i] || []).concat(x); });
+  const fica = (100 - reservaPct()) / 100;
+  let a = v[iHoje];
+  for (let i = i0; i <= ult; i++) { a += (p.entraDia + (poe[i] || 0)) * fica - p.ritmo - (tira[i] || 0); v[i] = a; }
+  contas.sort(function (x, y) { return x.i - y.i; });
+  return serie;
+}
+/** Quanto uma categoria passou do normal: a média dos 3 períodos anteriores, até este mesmo ponto, sem as contas
+    fixas (o aluguel pago noutro dia não é "gastar a mais"). Precisa de pelo menos 2 períodos inteiros de registro. */
+function acimaDoNormal(P) {
+  if (['mes', 'ciclo', 'semana'].indexOf(pnPeriodo) < 0) return null;
+  const h = hoje(), fim = P.ate > h ? h : P.ate, andou = diasEntre(P.de, fim), prim = primeiroDia();
+  const soma = function (de, ate) {
+    const r = {};
+    lancamentosVistos().forEach(function (l) {
+      if (l.tipo !== 'saida' || l.conta || l.emprestimo || emprestimoDeOrigem(l) || l.data < de || l.data > ate) return;
+      const k = (categoriaDe(l) || 'Sem categoria').toLowerCase(); r[k] = (r[k] || 0) + l.centavos;
+    });
+    return r;
+  };
+  const antes = [];
+  for (let k = 1; k <= 3; k++) {
+    const A = periodoPainel(pnPeriodo, pnDesloca - k); if (A.de < prim) break;
+    const ate = somaDias(A.de, andou); antes.push(soma(A.de, P.ate > h && ate < A.ate ? ate : A.ate));
+  }
+  if (antes.length < 2) return null;
+  const agora = soma(P.de, fim); let maior = null;
+  Object.keys(agora).forEach(function (k) {
+    const normal = antes.reduce(function (a, x) { return a + (x[k] || 0); }, 0) / antes.length, mais = agora[k] - normal;
+    if (normal > 0 && mais >= 2000 && mais >= normal * 0.25 && (!maior || mais > maior.mais)) maior = { nome: k, mais: Math.round(mais) };
+  });
+  return maior;
+}
+
+/* ── os três cartões de baixo ── */
+function pdLinha(nome, sub, c, classe) {
+  return '<div class="pd-lin"><span class="pd-nome"><b>' + esc(nome) + '</b>' + (sub ? ' <small' + (classe ? ' class="' + classe + '"' : '') + '>' + esc(sub) + '</small>' : '') + '</span><b class="pd-v">' + dinheiro(c) + '</b></div>';
+}
+function pdCartao(tit, dir, corpo, classe) {
+  return '<section class="bloco pd-cx ' + classe + '" aria-label="' + esc(tit) + '"><div class="pd-cab"><h2>' + esc(tit) + '</h2>' + dir + '</div>' + corpo + '</section>';
+}
+function pdLista(linhas, resto) { return '<div class="pd-lista' + (resto ? ' tem-mais' : '') + '">' + linhas.join('') + (resto || '') + '</div>'; }
+function pdContas(n) {
+  const h = hoje(), x = [];
+  contasAtrasadas().forEach(function (a) { x.push([a.conta.nome, a.venc.slice(0, 7) === h.slice(0, 7) ? 'venceu dia ' + diaDe(a.venc) : 'venceu ' + porExtensoData(a.venc), a.centavos, 'pd-venceu']); });
+  contasDoCiclo().forEach(function (c) { x.push([c.c.nome, c.venc === h ? 'hoje' : c.venc < h ? 'venceu dia ' + diaDe(c.venc) : c.venc === dataMais(1) ? 'amanhã' : 'dia ' + diaDe(c.venc), c.centavos, c.venc < h ? 'pd-venceu' : '']); });
+  abertos('peguei').forEach(function (e) { if (!e.prometida || e.prometida <= n.ciclo.ate) x.push(['Devolver a ' + e.pessoa, e.prometida ? 'dia ' + diaDe(e.prometida) : '', falta(e), '']); });
+  const total = n.contasFalta + n.euDevo;
+  const corpo = x.length ? pdLista(x.slice(0, 3).map(function (l) { return pdLinha(l[0], l[1], l[2], l[3]); }), x.length > 3 ? '<a class="pd-mais" href="#/contas">e mais ' + (x.length - 3) + ' em Contas</a>' : '')
+    : '<p class="pd-vazio">Nenhuma conta a pagar ' + ateOFimDoPeriodo() + '.</p>';
+  return pdCartao('Contas que vêm', '<b class="pd-v">' + dinheiro(total) + '</b>', corpo, 'pd-contas');
+}
+function pdEntradas(P, entrou) {
+  const g = {};
+  lancamentosVistos().forEach(function (l) {
+    if (l.tipo !== 'entrada' || l.data < P.de || l.data > P.ate) return;
+    const c = categoriaDaLinha(l), k = c.toLowerCase(), x = g[k] || (g[k] = { nome: c, c: 0, n: 0 }); x.c += l.centavos; x.n++;
+  });
+  const l = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.c - a.c; });
+  return pdCartao('O que entrou', '<b class="pd-v">' + dinheiro(entrou) + '</b>', l.length ? pdLista(l.slice(0, 3).map(function (x) { return pdLinha(x.nome, x.n > 1 ? x.n + ' vezes' : '', x.c); }), l.length > 3 ? '<span class="pd-mais">e mais ' + (l.length - 3) + ', logo abaixo</span>' : '')
+    : '<p class="pd-vazio">Nada entrou ' + esc(P.esse) + '.</p>', 'pd-contas');
+}
+function pdOnde(P, g) {
+  const alto = acimaDoNormal(P), topo = g.lista.slice(0, 4), max = topo.length ? topo[0].centavos : 1;
+  const corpo = topo.length ? '<div class="pd-cats">' + topo.map(function (c) {
+    const on = !!pnCat && pnCat.toLowerCase() === c.nome.toLowerCase(), mais = alto && alto.nome === c.nome.toLowerCase() ? alto.mais : 0;
+    return '<button type="button" class="pd-cat' + (on ? ' activo' : '') + (mais ? ' alto' : '') + '" data-acao="pn-cat" data-ref="' + esc(c.nome) + '" aria-pressed="' + on + '" aria-label="' + esc(c.nome) + ': ' + dinheiro(c.centavos) + '. Ver os lançamentos">' +
+      '<span class="pd-nome"><b>' + esc(c.nome) + '</b>' + (mais ? ' <small>' + semCentavos(mais) + ' a mais que o normal</small>' : '') + '</span><b class="pd-v">' + dinheiro(c.centavos) + '</b>' +
+      '<span class="pn-trilho pd-tri" aria-hidden="true"><span style="width:' + Math.max(1, c.centavos * 100 / max).toFixed(1) + '%"></span></span></button>';
+  }).join('') + '</div>' : '<p class="pd-vazio">Quando lançar um gasto, ele aparece aqui, separado por categoria.</p>';
+  return pdCartao('Para onde foi', '<b class="pd-v">' + dinheiro(g.total) + '</b>', corpo, 'pd-onde');
+}
+function pdMeses(P, doCalc, p) {
+  const h = hoje(), mesHoje = mesDe(h), meses = mesesDoGrafico(P, pnPeriodo === 'ano' ? 12 : 6);
+  if (meses.length < 2) return pdCartao('Quanto sobrou', '', '<p class="pd-vazio pv-graf-vazio">Quando houver mais de um mês de registros, cada mês aparece aqui, lado a lado.</p>', 'pd-meses');
+  const dados = meses.map(function (m) { const r = resumoDoMes(m); return [m, r.entradas, r.saidas]; });
+  const prev = doCalc && p.tem && !cicloLigado() && meses[meses.length - 1] === mesHoje ? p.fecha : null;
+  const nota = prev !== null ? nomeDoMes(mesHoje) + ' é previsão' : meses[meses.length - 1] === mesHoje ? nomeDoMes(mesHoje) + ' até hoje' : '';
+  const resumo = dados.map(function (x) { return nomeDoMesComAno(x[0]) + ': ' + dinheiro(x[1] - x[2]); }).join('; ');
+  return pdCartao('Quanto sobrou', nota ? '<small>' + nota + '</small>' : '', '<div class="pv-graf pd-graf" id="pd-g3" role="img" aria-label="' + esc('Quanto sobrou, mês a mês. ' + resumo) + '" data-de="' + mesDe(P.de) + '" data-ate="' + mesDe(P.ate) + '"' +
+    (prev !== null ? ' data-prev="' + prev + '"' : '') + ' data-meses=\'' + esc(JSON.stringify(dados)) + '\'><div class="pd-svg"></div><div class="pv-dica" role="status" aria-live="polite"></div></div>', 'pd-meses');
+}
+/** O cartão ao lado da linha. Com dinheiro livre, o limite do dia (o mesmo do Início). Sem ele, ou noutro período, a
+    média do gasto do dia a dia: um "pode gastar R$ 0" não ajuda ninguém. */
+function pdPorDia(P, doCalc, n) {
+  const h = hoje(), comLimite = doCalc && n.limite > 0, ano = pnPeriodo === 'ano' && !doCalc;
+  const fim = P.ate > h ? h : P.ate, de = doCalc ? dataMais(-13) : diasEntre(P.de, fim) > 30 && !ano ? somaDias(fim, -30) : P.de;
+  const por = gastoLivrePorDia(de, fim), barras = [];
+  if (ano) for (let m = mesDe(de); m <= mesDe(fim); m = mesSeguinte(m)) barras.push({ r: MESES_CURTOS[Number(m.slice(5, 7)) - 1], q: nomeDoMesComAno(m), v: 0, m: m });
+  else for (let d = de; d <= fim; d = diaSeguinte(d)) barras.push({ r: d === h ? 'hoje' : String(diaDe(d)), q: dataDoExtrato(d), v: por[d] || 0, h: d === h ? 1 : 0 });
+  if (ano) Object.keys(por).forEach(function (d) { barras.find(function (b) { return b.m === mesDe(d); }).v += por[d]; });
+  const prim = primeiroDia(), conta = ano ? barras.filter(function (b) { return b.m >= mesDe(prim); }).length : Math.max(1, diasEntre(prim > de ? prim : de, fim) + 1);
+  const media = Math.round(somaDe(por) / Math.max(1, conta)), quantos = diasEntre(de, fim) + 1;
+  const tit = comLimite ? 'Pode gastar por dia' : ano ? 'Gasto por mês, em média' : 'Gasto por dia, em média';
+  const sub = comLimite ? (n.gastoHoje ? 'Hoje já saíram ' + dinheiro(n.gastoHoje) : 'Hoje ainda não saiu nada') : 'Sem contar as contas fixas';
+  const pe = comLimite ? 'A linha é ' + semCentavos(n.limite) + '. Últimos 14 dias' : ano ? 'Mês a mês' : doCalc ? 'Últimos 14 dias' : quantos === 1 ? 'Só um dia' : quantos + ' dias';
+  const val = comLimite ? n.limite : media, inteiro = S.config.oculto ? '••••' : Math.round(val / 100).toLocaleString('pt-BR');
+  return '<section class="bloco pd-dia" aria-label="' + tit + '"><span class="rotulo">' + tit + '</span><div class="numero-grande pd-num2" data-centavos="' + val + '"><span class="moeda">R$</span>' + inteiro + '</div><p class="pd-sub">' + sub + '</p>' +
+    '<div class="pv-graf pd-graf" id="pd-g2" role="img" aria-label="' + tit + '" data-linha="' + (comLimite ? n.limite : 0) + '" data-barras=\'' + esc(JSON.stringify(barras)) + '\'><div class="pd-svg"></div><div class="pv-dica" role="status" aria-live="polite"></div></div><p class="pd-sub">' + pe + '</p></section>';
+}
+
+/* ── os desenhos, na medida real de cada cartão (nada de escalar a letra) ── */
+let pdSerie = null;
+function pdCurto(c) {
+  const r = Math.abs(c) / 100, s = c < 0 ? '−' : '', f = function (x) { return x.toLocaleString('pt-BR', { maximumFractionDigits: x < 10 ? 1 : 0 }); };
+  return s + (r >= 1e6 ? f(r / 1e6) + ' mi' : r >= 1000 ? f(r / 1000) + ' mil' : f(Math.round(r)));
+}
+function pdNumeroDaBarra(c) { return Math.abs(c) >= 10000000 ? pdCurto(c) : (c < 0 ? '−' : '') + Math.round(Math.abs(c) / 100).toLocaleString('pt-BR'); }
+let pdRegua = null;
+function pdLargura(t, forte) {
+  if (!pdRegua) pdRegua = document.createElement('canvas').getContext('2d');
+  pdRegua.font = (forte ? '650' : '500') + ' 12px Inter, sans-serif'; return pdRegua.measureText(t).width;
+}
+function pdNomeCurto(t) {
+  const ps = String(t).trim().split(/\s+/); let o = ps[0];
+  for (let i = 1; i < ps.length && (o + ' ' + ps[i]).length <= 16; i++) o += ' ' + ps[i];
+  return o.length > 16 ? o.slice(0, 15) + '…' : o;
+}
+function pdTexto(x, y, t, ancora, classe) { return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + (ancora || 'middle') + '"' + (classe ? ' class="' + classe + '"' : '') + '>' + esc(t) + '</text>'; }
+/** As marcas do eixo: as que cabem, sem encostar em "hoje" nem uma na outra. */
+function pdEixo(s, X, cel) {
+  const n = s.ds.length, fixas = [], lista = [];
+  const rot = function (i) { const d = s.ds[i]; return pnPeriodo === 'semana' ? SEM_CURTA[dataDe(d).getDay()] : n > 62 ? MESES_CURTOS[Number(d.slice(5, 7)) - 1] : pnPeriodo === 'livre' ? porExtensoData(d) : String(diaDe(d)); };
+  if (s.hoje) fixas.push({ i: s.iHoje, t: 'hoje', h: 1 });
+  const cand = [0, n - 1];
+  for (let i = 1; i < n - 1; i++) { const d = diaDe(s.ds[i]); if (n <= 8 || (n > 62 ? d === 1 : cel ? d % 10 === 0 : d % 5 === 0)) cand.push(i); }
+  cand.forEach(function (i) { fixas.push({ i: i, t: rot(i) }); });
+  fixas.forEach(function (m) {
+    const w = pdLargura(m.t, m.h), x = X(m.i), a = m.h ? 'middle' : m.i === 0 ? 'start' : m.i === n - 1 ? 'end' : 'middle', e = a === 'start' ? x - 2 : a === 'end' ? x - w + 2 : x - w / 2;
+    if (!lista.some(function (o) { return e < o.d + 10 && e + w > o.e - 10; })) lista.push({ e: e, d: e + w, x: x, t: m.t, a: a, h: m.h });
+  });
+  return lista;
+}
+function pdLinhaDoMes() {
+  const cx = document.getElementById('pd-g1'), s = pdSerie; if (!cx || !s || s.iHoje < 0) return;
+  const alvo = cx.querySelector('.pd-svg'), w = cx.clientWidth, h = cx.clientHeight, cel = window.innerWidth < 768, n = s.ds.length; if (!w || !h) return;
+  const at = s.vem ? n - 1 : s.iHoje, vs = s.v.slice(0, at + 1), max = Math.max.apply(null, vs.concat([1])), min = Math.min.apply(null, vs.concat([0]));
+  let passo = 1; const alto = (max - min) / 100;
+  for (let k = 1; k <= 1e9; k *= 10) { [1, 2, 5].forEach(function (m) { if (alto / (m * k) >= 2) passo = m * k; }); }
+  const ticks = []; if (!cel && !S.config.oculto) for (let k = Math.ceil(min / 100 / passo); k <= max / 100 / passo; k++) if (k) ticks.push(k * passo * 100);
+  const e = ticks.length ? Math.ceil(Math.max.apply(null, ticks.map(function (t) { return pdLargura(pdCurto(t)); }))) + 12 : 3, d = 8, t = 16, b = 28;
+  const X = function (i) { return n > 1 ? e + i / (n - 1) * (w - e - d) : w / 2; }, Y = function (v) { return t + (max - v) / (max - min) * (h - t - b); };
+  const cam = function (de, ate) { let o = ''; for (let i = de; i <= ate; i++) o += (i === de ? 'M' : ' L') + X(i).toFixed(1) + ' ' + Y(s.v[i]).toFixed(1); return o; };
+  let o = '<svg width="' + w + '" height="' + h + '" aria-hidden="true"><defs><linearGradient id="pd-dg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" class="pd-d0"></stop><stop offset="1" class="pd-d1"></stop></linearGradient></defs>';
+  ticks.forEach(function (v) { if (Y(v) < h - b - 4) o += '<line class="pd-grade" x1="' + e + '" x2="' + (w - d) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"></line>' + pdTexto(0, Y(v) + 4, pdCurto(v), 'start'); });
+  o += '<line class="pd-zero" x1="' + e + '" x2="' + (w - d) + '" y1="' + Y(0).toFixed(1) + '" y2="' + Y(0).toFixed(1) + '"></line>';
+  if (s.iHoje > 0) o += '<path d="' + cam(0, s.iHoje) + ' L' + X(s.iHoje).toFixed(1) + ' ' + Y(0).toFixed(1) + ' L' + X(0).toFixed(1) + ' ' + Y(0).toFixed(1) + 'Z" fill="url(#pd-dg)"></path><path class="pd-linha" d="' + cam(0, s.iHoje) + '"></path>';
+  if (s.vem) o += '<path class="pd-prev" d="' + cam(s.iHoje, n - 1) + '"></path>';
+  const xh = X(s.iHoje), yh = Y(s.v[s.iHoje]);
+  if (s.hoje) o += '<line class="pd-guia" x1="' + xh.toFixed(1) + '" x2="' + xh.toFixed(1) + '" y1="' + (yh + 8).toFixed(1) + '" y2="' + Math.max(yh + 8, Y(0), h - b).toFixed(1) + '"></line>';
+  // as etiquetas: primeiro a do fim, depois as contas; a que não acha lugar fica só no cartão "Contas que vêm"
+  const caixas = [{ e: xh - 14, d: xh + 14, c: yh - 14, b: yh + 14 }];
+  const livreDe = function (q) {
+    if (q.c < 0 || q.e < e || q.d > w + 1) return false;
+    if (caixas.some(function (k) { return q.e < k.d + 8 && q.d > k.e - 8 && q.c < k.b + 4 && q.b > k.c - 4; })) return false;
+    for (let x = Math.max(q.e - 4, e); x <= Math.min(q.d + 4, X(at)); x += 3) {
+      const f = (x - e) / (w - e - d) * (n - 1), i = Math.min(at - 1, Math.max(0, Math.floor(f))), y = Y(s.v[i] + (s.v[Math.min(at, i + 1)] - s.v[i]) * (f - i));
+      if (y > q.c - 4 && y < q.b + 4) return false;
+    }
+    return true;
+  };
+  if (s.vem && s.fim) {
+    const lw = pdLargura(s.fim, 1), xf = X(n - 1) + 3; let perto = 1e9;
+    for (let i = s.iHoje; i < n; i++) if (X(i) > xf - lw - 10) perto = Math.min(perto, Y(s.v[i]));
+    let y = Math.max(12, perto - 14); const q = function (yy) { return { e: xf - lw, d: xf, c: yy - 11, b: yy + 3 }; };
+    if (!livreDe(q(y))) { let k = 0; for (let i = s.iHoje; i < n; i++) if (X(i) > xf - lw - 10) k = Math.max(k, Y(s.v[i])); if (k + 22 < h - b) y = k + 20; }
+    o += pdTexto(xf, y, s.fim, 'end', 'pd-f'); caixas.push(q(y));
+  }
+  s.contas.forEach(function (c) {
+    const x = X(c.i), y = Y(s.v[c.i]);
+    if (!cel) {
+      const nome = pdNomeCurto(c.nome) + (c.n > 1 ? ' +' + (c.n - 1) : ''), val = semCentavos(c.c), lw = Math.max(pdLargura(nome, 1), pdLargura(val));
+      const a = x + lw / 2 > w ? 'end' : 'middle', esq = a === 'end' ? x + 6 - lw : x - lw / 2;
+      for (let k = 0; k < 8; k++) {
+        const base = y - 22 - k * 14, q = { e: esq, d: esq + lw, c: base - 26, b: base + 3 };
+        if (q.c < 0) break; if (!livreDe(q)) continue;
+        o += '<line class="pd-haste" x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + (base + 5).toFixed(1) + '" y2="' + (y - 7).toFixed(1) + '"></line>' + pdTexto(a === 'end' ? x + 6 : x, base - 15, nome, a, 'pd-f') + pdTexto(a === 'end' ? x + 6 : x, base, val, a);
+        caixas.push(q); break;
+      }
+    }
+    o += '<circle class="pd-conta" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4.5"></circle>';
+  });
+  if (s.vem) o += '<circle class="pd-fim" cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(s.v[n - 1]).toFixed(1) + '" r="4"></circle>';
+  o += '<circle class="pd-halo" cx="' + xh.toFixed(1) + '" cy="' + yh.toFixed(1) + '" r="11"></circle><circle class="pd-ponto" cx="' + xh.toFixed(1) + '" cy="' + yh.toFixed(1) + '" r="5.5"></circle>';
+  pdEixo(s, X, cel).forEach(function (m) { o += pdTexto(m.x, h - 6, m.t, m.a, m.h ? 'pd-hoje' : ''); });
+  o += '<line class="pd-mira" x1="0" x2="0" y1="' + t + '" y2="' + (h - b) + '" opacity="0"></line></svg>';
+  alvo.innerHTML = o; cx._ponto = function (px) { const i = Math.max(0, Math.min(at, Math.round((px - e) / Math.max(1, w - e - d) * (n - 1)))); return { i: i, x: X(i), y: Y(s.v[i]) }; };
+}
+function pdBarrasDoDia() {
+  const cx = document.getElementById('pd-g2'); if (!cx) return;
+  const bs = JSON.parse(cx.dataset.barras), linha = Number(cx.dataset.linha), w = cx.clientWidth, h = cx.clientHeight; if (!w || !h || !bs.length) return;
+  // um dia fora da curva (a compra grande) não pode achatar os outros: a barra dele vai até o topo, cortada, com o valor escrito
+  const vs = bs.map(function (b) { return b.v; }).sort(function (a, b) { return b - a; }), base = Math.max(linha * 1.25, vs[1] || 0, 1), corta = vs[0] > base * 2.2 && bs.length > 2;
+  const max = corta ? base * 1.45 : Math.max(linha * 1.25, vs[0], 1), p = w / bs.length, lb = Math.min(16, Math.max(3, p - (bs.length > 20 ? 4 : 5))), t = corta ? 16 : 3, y = function (v) { return t + (h - 20 - t) * (1 - Math.min(v, max) / max); };
+  const acima = linha || (vs.reduce(function (a, b) { return a + b; }, 0) / bs.length);
+  let o = '<svg width="' + w + '" height="' + h + '" aria-hidden="true">'; const marcas = [];
+  bs.forEach(function (b, i) {
+    const x = i * p + (p - lb) / 2;
+    if (b.v) o += '<rect class="pd-b' + (b.h ? ' hoje' : b.v > acima ? ' alto' : '') + '" x="' + x.toFixed(1) + '" y="' + y(b.v).toFixed(1) + '" width="' + lb.toFixed(1) + '" height="' + Math.max(2, h - 20 - y(b.v)).toFixed(1) + '" rx="' + Math.min(3, lb / 2) + '"></rect>';
+    if (b.v > max) { o += '<rect class="pd-corte" x="' + (x - 1).toFixed(1) + '" y="' + (t + 10) + '" width="' + (lb + 2).toFixed(1) + '" height="3" transform="rotate(-14 ' + (x + lb / 2).toFixed(1) + ' ' + (t + 11.5) + ')"></rect>';
+      if (!S.config.oculto) { const tx = pdNumeroDaBarra(b.v), m = pdLargura(tx) / 2; o += pdTexto(Math.min(w - m, Math.max(m, x + lb / 2)), 10, tx); } }
+  });
+  const ordem = bs.map(function (b, i) { return i; }).sort(function (a, b) { return (bs[b].h || 0) - (bs[a].h || 0) || (a === 0 ? -1 : b === 0 ? 1 : 0) || (a === bs.length - 1 ? -1 : b === bs.length - 1 ? 1 : a - b); });
+  const cada = bs.length <= 8 ? 1 : bs.length <= 12 ? 1 : Math.ceil(bs.length / 4);
+  ordem.forEach(function (i) {
+    const b = bs[i]; if (!(b.h || i === bs.length - 1 || i % cada === 0)) return;
+    const m = pdLargura(b.r, b.h), x = Math.min(w - m / 2, Math.max(m / 2, i * p + p / 2)); if (marcas.some(function (k) { return Math.abs(k.x - x) < (k.m + m) / 2 + 8; })) return;
+    marcas.push({ x: x, m: m }); o += pdTexto(x, h - 3, b.r, 'middle', b.h ? 'pd-hoje' : '');
+  });
+  if (linha) o += '<line class="pd-limite" x1="0" x2="' + w + '" y1="' + y(linha).toFixed(1) + '" y2="' + y(linha).toFixed(1) + '"></line>';
+  cx.querySelector('.pd-svg').innerHTML = o + '</svg>';
+  cx._ponto = function (px) { const i = Math.max(0, Math.min(bs.length - 1, Math.floor(px / p))); return { i: i, x: i * p + p / 2, y: y(bs[i].v) }; };
+}
+function pdBarrasDoMes() {
+  const cx = document.getElementById('pd-g3'); if (!cx) return;
+  const mesHoje = mesDe(hoje()), prev = cx.dataset.prev === undefined ? null : Number(cx.dataset.prev);
+  const ms = JSON.parse(cx.dataset.meses).map(function (x) { const q = prev !== null && x[0] === mesHoje; return { m: x[0], v: q ? prev : x[1] - x[2], p: q, on: x[0] >= cx.dataset.de && x[0] <= cx.dataset.ate }; });
+  const w = cx.clientWidth, h = cx.clientHeight; if (!w || !h) return; cx.dataset.w = w;
+  const max = Math.max.apply(null, ms.map(function (m) { return m.v; }).concat([1])), min = Math.min.apply(null, ms.map(function (m) { return m.v; }).concat([0]));
+  const temNeg = min < 0, cab = 18, pe = 18 + (temNeg ? 18 : 6), k = (h - cab - pe) / (max - min), z = cab + max * k, p = w / ms.length, lb = Math.min(26, p * 0.56);
+  const cabe = !S.config.oculto && ms.every(function (m) { return pdLargura(pdNumeroDaBarra(m.p ? (m.v < 0 ? -1 : 1) * unsReais(m.v) : m.v), m.on) < p - 4; });
+  let o = '<svg width="' + w + '" height="' + h + '" aria-hidden="true"><rect class="pg-realce" x="0" y="0" width="' + p.toFixed(1) + '" height="' + (h - 18) + '" rx="8" opacity="0"></rect><line class="pd-zero" x1="0" x2="' + w + '" y1="' + z.toFixed(1) + '" y2="' + z.toFixed(1) + '"></line>';
+  ms.forEach(function (m, i) {
+    const c = i * p + p / 2, a = Math.max(2, Math.abs(m.v) * k), y = m.v >= 0 ? z - a : z;
+    o += '<rect class="pd-b mes' + (m.p ? ' prev' : m.on ? ' hoje' : '') + (m.v < 0 ? ' neg' : '') + '" x="' + (c - lb / 2).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + lb.toFixed(1) + '" height="' + a.toFixed(1) + '" rx="' + Math.min(5, a / 2).toFixed(1) + '"></rect>';
+    if (cabe || (m.on && !S.config.oculto && pnPeriodo !== 'ano')) o += pdTexto(c, m.v >= 0 ? y - 6 : y + a + 13, pdNumeroDaBarra(m.p ? (m.v < 0 ? -1 : 1) * unsReais(m.v) : m.v), 'middle', m.on ? 'pd-f' : '');
+    o += pdTexto(c, h - 3, MESES_CURTOS[Number(m.m.slice(5, 7)) - 1], 'middle', m.on ? 'pd-f' : '') + '<rect class="pg-alvo" data-i="' + i + '" x="' + (i * p).toFixed(1) + '" y="0" width="' + p.toFixed(1) + '" height="' + h + '"></rect>';
+  });
+  cx.querySelector('.pd-svg').innerHTML = o + '</svg>';
+}
+function desenharGraficosDoPainel() { pdLinhaDoMes(); pdBarrasDoDia(); pdBarrasDoMes(); }
+/** O balão da linha e das barras: o mouse passando no PC, um toque no celular. */
+function pdBalao(cx, texto) {
+  const dica = cx.querySelector('.pv-dica');
+  const mostra = function (ev) {
+    if (!cx._ponto) return; const r = cx.getBoundingClientRect(), q = cx._ponto(ev.clientX - r.left), mira = cx.querySelector('.pd-mira');
+    dica.innerHTML = texto(q.i); dica.classList.add('on');
+    if (mira) { mira.setAttribute('x1', q.x); mira.setAttribute('x2', q.x); mira.setAttribute('opacity', '1'); }
+    const l = dica.offsetWidth, meio = q.x > r.width / 2;
+    dica.style.right = 'auto'; dica.style.left = Math.max(0, Math.min(r.width - l, meio ? q.x - l - 14 : q.x + 14)) + 'px'; dica.style.top = '0px';
+  };
+  const some = function () { dica.classList.remove('on'); const m = cx.querySelector('.pd-mira'); if (m) m.setAttribute('opacity', '0'); };
+  cx.addEventListener('pointermove', function (ev) { if (ev.pointerType === 'mouse') mostra(ev); });
+  cx.addEventListener('pointerleave', function (ev) { if (ev.pointerType === 'mouse') some(); });
+  cx.addEventListener('click', function (ev) { if (ev.pointerType === 'mouse') return; if (dica.classList.contains('on')) some(); else mostra(ev); });
+}
+function ligarPainel103() {
+  desenharGraficosDoPainel();
+  const g1 = document.getElementById('pd-g1'), g2 = document.getElementById('pd-g2');
+  if (g1 && pdSerie && pdSerie.iHoje >= 0) pdBalao(g1, function (i) {
+    const s = pdSerie, d = s.ds[i], x = s.por[d] || { e: 0, s: 0 }, v = s.v[i], vem = i > s.iHoje, c = vem && s.contas.find(function (k) { return k.i === i; });
+    const val = vem ? semCentavos((v < 0 ? -1 : 1) * unsReais(v)) : dinheiro(Math.round(v));
+    return '<b>' + dataDoExtrato(d) + '</b><span class="pv-dica-sob">' + (vem ? 'previsão: ' : 'entrou menos saiu: ') + val + '</span>' +
+      (vem ? (s.entram[i] || []).map(function (x) { return '<span>' + esc(x.c.nome) + ' +' + dinheiro(x.centavos) + '</span>'; }).join('') + (c ? '<span>' + esc(c.nome) + (c.n > 1 ? ' +' + (c.n - 1) : '') + ' −' + dinheiro(c.c) + '</span>' : '') : (x.e ? '<span>entrou +' + dinheiro(x.e) + '</span>' : '') + (x.s ? '<span>saiu −' + dinheiro(x.s) + '</span>' : ''));
+  });
+  if (g2) { const bs = JSON.parse(g2.dataset.barras); if (bs.length) pdBalao(g2, function (i) { return '<b>' + esc(bs[i].q) + '</b><span class="pv-dica-sob">' + (bs[i].v ? 'saiu ' + dinheiro(bs[i].v) : 'não saiu nada') + '</span>'; }); }
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  let pdEspera = 0;
+  window.addEventListener('resize', function () { if (rotaPintada !== 'painel') return; clearTimeout(pdEspera); pdEspera = setTimeout(desenharGraficosDoPainel, 80); });
 }
 /** O balão do gráfico: mouse por cima no PC, um toque no celular (o segundo toque no mesmo mês abre o mês). */
 let pnDicaI = -1, pnPonteiro = 'mouse';
 function mostrarDicaPainel(g, i) {
   const svg = g.querySelector('svg'), dica = g.querySelector('.pv-dica'), meses = JSON.parse(g.dataset.meses), W = Number(g.dataset.w);
   if (!svg || !dica || !meses[i]) return;
-  const m = meses[i][0], e = meses[i][1], s = meses[i][2], sob = e - s, slot = W / meses.length, largo = pnGrafLargo;
+  const m = meses[i][0], e = meses[i][1], s = meses[i][2], sob = e - s, slot = W / meses.length, largo = window.innerWidth >= 700;
   const realce = svg.querySelector('.pg-realce');
   if (realce) { realce.setAttribute('x', (i * slot).toFixed(1)); realce.setAttribute('opacity', '1'); }
   dica.innerHTML = '<b>' + MESES[Number(m.slice(5, 7)) - 1] + ' de ' + m.slice(0, 4) + (m === mesDe(hoje()) ? ', até o dia ' + diaDe(hoje()) : '') + '</b>' +
     '<span class="pv-dica-sob">' + (sob >= 0 ? 'sobrou ' + dinheiro(sob) : 'saiu ' + dinheiro(-sob) + ' a mais do que entrou') + '</span>' +
     '<span>entrou +' + dinheiro(e) + '</span><span>saiu −' + dinheiro(s) + '</span>' +
+    (m === mesDe(hoje()) && g.dataset.prev !== undefined ? '<span>previsão: ' + semCentavos((Number(g.dataset.prev) < 0 ? -1 : 1) * unsReais(Number(g.dataset.prev))) + '</span>' : '') +
     '<small>' + (largo ? 'clique para abrir o mês' : 'toque de novo para abrir o mês') + '</small>';
   dica.classList.add('on');
   const gr = svg.getBoundingClientRect(), pr = g.getBoundingClientRect(), k = gr.width / W, cx = (gr.left - pr.left) + (i * slot + slot / 2) * k;
@@ -3342,13 +3602,6 @@ function ligarGraficoPainel() {
     mostrarDicaPainel(g, i);
   });
 }
-if (typeof window !== 'undefined' && window.addEventListener) {
-  // o gráfico tem um desenho para tela larga e outro para o celular: ao cruzar a linha, redesenha
-  window.addEventListener('resize', function () {
-    if (rotaPintada === 'painel' && pnGrafLargo !== null && (window.innerWidth >= 700) !== pnGrafLargo) desenhar();
-  });
-}
-
 /* ── "Entrou, e o que ainda vem" ── */
 function cartaoEntrouPainel(P, vem, n) {
   const grupos = {}, ordem = [];
@@ -3409,7 +3662,7 @@ function telaPainel(n) {
       return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-periodo" data-ref="' + o[0] + '"' +
         (o[2] !== o[1] ? ' aria-label="' + o[2] + '" title="' + o[2] + '"' : '') + '>' + o[1] + '</button>';
     }).join('');
-  const topo = '<div class="pn-periodo pv-periodo"><div class="pn-datas pv-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior"' + (podeVoltarPainel() ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
+  const topo = '<div class="pd-periodo"><div class="pn-datas pv-datas"><button class="pn-seta" data-acao="pn-volta" aria-label="Período anterior"' + (podeVoltarPainel() ? '' : ' disabled') + '>' + icone('voltar') + '</button>' +
     '<span>' + esc(P.nome.charAt(0).toUpperCase() + P.nome.slice(1)) + '</span>' +
     '<button class="pn-seta" data-acao="pn-avanca" aria-label="Próximo período"' + (atual ? ' disabled' : '') + '>' + icone('avancar') + '</button></div>' +
     '<div class="pn-pilulas pv-pilulas" role="group" aria-label="Período">' + pilulas + '</div>' +
@@ -3417,8 +3670,7 @@ function telaPainel(n) {
       const u = ultimaEntrada();
       return '<div class="pn-desde"><label>Começar a somar em <input type="date" id="pn-desde" value="' + desdePainel() + '" max="' + hoje() + '"></label>' +
         (u ? '<button type="button" class="pn-ultima" data-acao="pn-ultima" data-ref="' + u + '">Desde a última entrada <small>' + esc(dataCurta(u)) + '</small></button>' : '') + '</div>';
-    })() : '') +
-    '<p class="pn-janela">Somando <b>' + esc(janelaEscrita(P.de, P.ate)) + '</b></p></div>';
+    })() : '') + '</div>';
 
   // ── 1. o herói: o que sobrou, o que ainda vai sair e o que fica livre (só no período do calc(), que é o do Início) ──
   const inicio = primeiroDia();
@@ -3428,26 +3680,26 @@ function telaPainel(n) {
     : 'Os registros começam em ' + esc(dataCurta(inicio)) + ': ' + esc(A.passado) + ' ficou incompleto, então ainda não dá para comparar.';
   const doCalc = atual && pnPeriodo === periodoPadraoPainel();
   const vai = doCalc ? n.contasFalta + n.euDevo : 0;
-  let livre = '';
-  if (doCalc && (vai || n.reserva)) {
-    const nc = contasDoCiclo().length + contasAtrasadas().length, partes = [];
-    if (nc) partes.push(nc === 1 ? 'a conta que falta' : 'as ' + nc + ' contas que faltam');
-    if (n.euDevo) partes.push('o que você deve');
-    let f = partes.length ? 'Pagas ' + partes.join(' e ') : '';
-    if (n.reserva) f += (f ? ' e separado' : 'Separado') + ' o que você guarda';
-    livre = f + (n.livre >= 0 ? ', ficam <b>' + dinheiro(n.livre) + ' livres</b>.' : ', faltam <b>' + dinheiro(-n.livre) + '</b> para fechar ' + (cicloLigado() ? 'até o salário' : 'o mês') + '.');
-  }
-  const heroi = '<section class="bloco he pv-heroi" aria-label="' + esc(rotuloDoHeroi(P, atual)) + '">' +
-    '<div class="pv-h-esq">' +
-      '<span class="rotulo">' + esc(rotuloDoHeroi(P, atual)) + '</span>' +
-      '<div class="numero-grande pv-numero" data-centavos="' + C.sobrou + '">' + (C.sobrou < 0 ? '−' : '') + numeroGrande(Math.abs(C.sobrou)) + '</div>' +
+  const p = doCalc ? previsaoDoPeriodo(n) : { tem: false, ritmo: 0, entraDia: 0, marcadas: [], resto: 0 };
+  pdSerie = serieDoPainel(P, doCalc, n, p);
+  pdSerie.hoje = pdSerie.iHoje >= 0 && pdSerie.ds[pdSerie.iHoje] === hoje();
+  pdSerie.fim = p.tem && unsReais(p.fecha) ? (p.fecha > 0 ? 'sobra ' : 'falta ') + semCentavos(unsReais(p.fecha)) : '';
+  const num = doCalc ? n.livre : C.sobrou, rot = !doCalc ? rotuloDoHeroi(P, atual) : n.livre >= 0 ? 'Livre ' + ateOFimDoPeriodo() : 'Falta para empatar ' + oPeriodo() + (vai ? ', já com as contas' : '');
+  const menos = !doCalc && num < 0 ? '−' : '';
+  const heroi = '<div class="pd-cima"><section class="bloco he pd-he" aria-label="' + esc(rot) + '"><span class="rotulo">' + esc(rot) + '</span>' +
+      '<div class="numero-grande pd-num' + (Math.abs(num) >= 100000000 ? ' longo' : '') + '" data-centavos="' + num + '">' + menos + numeroGrande(Math.abs(num)) + '</div>' +
+      '<p class="pd-frase">' + (doCalc ? frasePrevisao(n, p) : comp) + '</p>' +
+      '<div class="pd-graf" id="pd-g1" role="img" aria-label="' + (doCalc ? 'O dinheiro do período, dia a dia, e a previsão até o fim' : 'Entrou menos saiu, somado dia a dia') + '"><div class="pd-svg"></div><div class="pv-dica" role="status" aria-live="polite"></div></div></section>' +
+      pdPorDia(P, doCalc, n) + '</div>' +
+    '<div class="pd-tres">' + (doCalc ? pdContas(n) : pdEntradas(P, C.entrou)) + pdOnde(P, g) + pdMeses(P, doCalc, p) + '</div>';
+  // ── o que já entrou e saiu, com a comparação (era o alto do Painel até a v102) ──
+  const ateHoje = '<section class="bloco pd-ate" aria-label="Entrou e saiu"><p class="pn-janela">Somando <b>' + esc(janelaEscrita(P.de, P.ate)) + '</b></p>' +
       '<div class="v2-dois pv-dois' + (vai ? ' tres' : '') + '">' +
         '<div><span>Entrou</span><b data-centavos="' + C.entrou + '">' + (C.entrou ? '+' : '') + dinheiro(C.entrou) + '</b></div>' +
         '<div><span>Saiu</span><b class="pv-saiu" data-centavos="' + C.saiu + '">' + (C.saiu ? '−' : '') + dinheiro(C.saiu) + '</b></div>' +
+        '<div><span>Sobrou</span><b class="pv-numero" data-centavos="' + C.sobrou + '">' + (C.sobrou < 0 ? '−' : '') + dinheiro(Math.abs(C.sobrou)) + '</b></div>' +
         (vai ? '<div class="pv-vem"><span>Ainda vai sair</span><b data-centavos="' + vai + '">−' + dinheiro(vai) + '</b></div>' : '') +
-      '</div>' +
-      (livre || comp ? '<p class="frase pv-comp">' + (livre ? '<span class="pv-livre">' + livre + '</span>' : '') + (livre && comp ? ' ' : '') + comp + '</p>' : '') +
-    '</div>' + graficoPainel(P) + '</section>';
+      '</div>' + (doCalc && comp ? '<p class="frase pv-comp">' + comp + '</p>' : '') + '</section>';
 
   // ── 2. para onde foi: as categorias do paraOndeEntre, com o tracinho do período anterior ──
   const max = Math.max(g.lista.length ? g.lista[0].centavos : 1, 1);
@@ -3468,7 +3720,7 @@ function telaPainel(n) {
   const sumiram = C.antes ? ga.lista.filter(function (c) { return !g.por[c.nome.toLowerCase()]; }) : [];
   const legenda = g.total ? '<div class="pn-legenda pv-leg-onde">' + (C.antes ? '<span><i class="l-tique"></i>' + esc(A.comp || A.passado) + '</span>' : '') +
     '<span><i class="l-emo"></i><span>Por gosto</span>&nbsp;' + dinheiro(g.emocao) + ' (' + Math.round(g.emocao * 100 / g.total) + '%)</span></div>' : '';
-  const onde = '<section class="bloco pv-onde" id="pv-onde" aria-label="Para onde foi"><div class="pn-cab"><h2 class="pn-titulo">Para onde foi</h2>' + legenda + '</div>' +
+  const onde = '<section class="bloco pv-onde" id="pv-onde" aria-label="Para onde foi, categoria por categoria"><div class="pn-cab"><h2 class="pn-titulo">Categoria por categoria</h2>' + legenda + '</div>' +
     custoDeTrabalhoPainel(g) +
     (linhas ? '<div class="pv-cats">' + linhas + '</div>' +
       (sumiram.length ? '<p class="pn-sumiu">' + esc(A.naPassado) + ' também teve, e agora não: ' +
@@ -3489,7 +3741,7 @@ function telaPainel(n) {
     '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar em todo o histórico" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
     aviso + '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
 
-  return '<div class="pn pv pv87">' + topo + heroi + '<div class="pv-meio">' + onde + cartaoEntrouPainel(P, doCalc, n) + '</div>' + passosPainel(P) + lanc + '</div>';
+  return '<div class="pn pv pv87 pd"><div class="pd-olhada">' + topo + heroi + '</div>' + ateHoje + '<div class="pv-meio">' + onde + cartaoEntrouPainel(P, doCalc, n) + '</div>' + passosPainel(P) + lanc + '</div>';
 }
 
 /* v52, 16/11: as METAS (lente Richard Thaler, contabilidade mental: cada caixinha com o seu teto).
@@ -7016,7 +7268,6 @@ document.addEventListener('click', function (ev) {
       inicioDia = ref; inicioVista = ref === hoje() ? 'hoje' : 'dia';
       location.hash = '#/inicio';
       return;
-    case 'pn-graf':         pnVistaGraf = ref === 'par' ? 'par' : 'sobrou'; return desenhar();
     case 'pn-mais':         pnMostra += PN_PASSO; return pintarLancamentos();
     // v80 (04/12): a resposta à pergunta do custo de trabalho. Só este aparelho (S.config não vai ao banco).
     case 'custo-trabalho': {
@@ -7508,16 +7759,12 @@ function movEntrar(ja, soGrafico) {
     todos.push.apply(todos, marcar([].slice.call(tela.querySelectorAll('section')).filter(movVisivel).slice(0, 10), 'mv-entra'));
     todos.push.apply(todos, marcar([].slice.call(tela.querySelectorAll('.cal button.d')), 'mv-onda'));
   }
-  const barras = [].slice.call(tela.querySelectorAll('.pv-graf rect.pg-b, .pv-graf rect.pg-s, .pv-graf rect.pg-e, .pv-graf rect.pg-realce'));
-  if (barras.length) {
+  [].forEach.call(tela.querySelectorAll('.pv-graf'), function (gr) {
+    const barras = [].slice.call(gr.querySelectorAll('rect.pd-b'));
+    if (!barras.length) return;
     // a linha do zero é o pé mais comum; barra que começa nela (valor negativo) cresce para baixo
-    const pes = {};
-    barras.forEach(function (b) { const p = Math.round(+b.getAttribute('y') + +b.getAttribute('height')); pes[p] = (pes[p] || 0) + 1; });
-    const zero = +Object.keys(pes).sort(function (x, y) { return pes[y] - pes[x]; })[0];
-    barras.forEach(function (b) { if (Math.abs(+b.getAttribute('y') - zero) < 1 && +b.getAttribute('height') > 0 && Math.round(+b.getAttribute('y') + +b.getAttribute('height')) !== zero) b.classList.add('mv-desce'); });
-    const xs = barras.map(function (b) { return +b.getAttribute('x'); }).sort(function (x, y) { return x - y; });
-    barras.forEach(function (b) { b.style.setProperty('--i', xs.indexOf(+b.getAttribute('x'))); b.classList.add('mv-cresce'); todos.push(b); });
-  }
+    barras.forEach(function (b, i) { if (b.classList.contains('neg')) b.classList.add('mv-desce'); b.style.setProperty('--i', i); b.classList.add('mv-cresce'); todos.push(b); });
+  });
   todos.push.apply(todos, marcar([].slice.call(tela.querySelectorAll('.pn-trilho > span')).slice(0, 24), 'mv-enche'));
   // tiradas no fim, para não brigar com o redesenho seguinte
   setTimeout(function () { todos.forEach(function (e) { e.classList.remove('mv-entra', 'mv-onda', 'mv-cresce', 'mv-desce', 'mv-enche'); }); }, Math.max(200, 1800 - ja));
