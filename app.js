@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 103;
+const VERSAO = 104;
 let soMemoria = false;
 
 const VAZIO = {
@@ -1903,7 +1903,7 @@ function heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) {
       '<div><span>Entrou</span><b class="' + (r.entradas ? 'v-verde' : '') + '">' + (r.entradas ? '+' : '') + dinheiro(r.entradas) + '</b></div>' +
       '<div><span>Saiu</span><b>' + (r.saidas ? '−' : '') + dinheiro(r.saidas) + '</b></div>' +
     '</div>' +
-    '<p class="v2-linha-mes">' + linhaHeroiV2(n, r, est, pctFicou, pode) + '</p>' +
+    // v104: sem a frase de baixo (ver heroiPCv3)
     linhaCarteiraHeroi() +   // v89: o dinheiro de verdade, ao lado do resultado
   '</section>' +
   // v79 (ordem dele, 02/12 10h35): no celular o aviso fica ABAIXO do "Sobrou hoje", não dentro
@@ -2014,7 +2014,7 @@ function heroiPCv3(n, p, r, ficou, est, pode, pulso) {
       '<div><span>Saiu</span><b>' + (r.saidas ? '−' : '') + dinheiro(r.saidas) + '</b></div>' +
     '</div>' +
     avisoHojeAmanha() +
-    '<p class="v3-sub">' + sub + '</p>' +
+    // v104 (20/12 18h27, ele: "muito excesso de informação"): sem a frase de baixo; o que fazer está no Painel
     linhaCarteiraHeroi() +   // v89
   '</section>';
 }
