@@ -4011,3 +4011,27 @@ html:root[data-tema="claro"] body .campo input[type="month"] { background: trans
 
 /* v100 (19/12 14h41, ele: "Azul, igual à regra"): o símbolo do Vero é azul em todo lugar (topo, menu do PC, boas-vindas e entrada). O nome ao lado segue a cor do texto. */
 html body .anel-v { color: #7C97F5; } html[data-tema="claro"] body .anel-v { color: #183495; }
+
+/* ═══ v101 (20/12) · NADA CORTADO. Regra: valor em dinheiro nunca some, nunca encosta e nunca vira "…".
+   Quando os três não cabem lado a lado, o último desce para a linha de baixo, inteiro. Quem decide é a largura do
+   próprio número, não uma medida de tela: por isso serve para R$ 90,00 e para R$ 113.647,51. ═══ */
+.seu-dia-trio b { overflow: visible; text-overflow: clip; }
+@media (max-width: 767px) {
+  .seu-dia-trio { display: flex; flex-wrap: wrap; gap: var(--u2) var(--u3); }
+  .seu-dia-trio > div { flex: 1 1 auto; min-width: 28%; }
+  html body #tela#tela .pv87 .pv-dois.tres { display: flex; flex-wrap: wrap; gap: 6px; }
+  html body #tela#tela .pv87 .pv-dois.tres > div { flex: 1 1 auto; min-width: 30%; }
+}
+/* calendário do PC baixo (tudo numa linha só): do milhar em diante a casinha aperta a folga, não o número. Em tela alta o valor fica embaixo do dia e já cabe */
+@media (min-width: 1180px) and (min-height: 600px) and (max-height: 760px) {
+  .v3-dir .mes-cal .cal button.d:has(.cal-v:is(.longo, .com-conta)) { padding-left: 6px; padding-right: 6px; gap: 3px; }
+  .v3-dir .mes-cal .cal button.d .cal-v.longo { letter-spacing: -0.03em; }
+  .v3-dir .mes-cal .cal button.d:has(.cal-v.longo.com-conta) { padding-left: 5px; padding-right: 5px; gap: 2px; }
+  .v3-dir .mes-cal .cal button.d .cal-v.longo.com-conta { letter-spacing: -0.045em; }
+}
+/* O de sempre: a palavra inteira manda na largura da tecla; se não cabem três, a terceira desce */
+.v2-sempre-grade { display: flex; flex-wrap: wrap; }
+.v2-sempre-grade > .v2-atalho { flex: 1 1 30%; min-width: min-content; max-width: 100%; }
+.v2-atalho span { overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* Seu mês: Compartilhar e Baixar são de guardar, não respondem à pergunta */
+html:root body .revisao .seu-dia-botoes .btn.texto:not(.primario):not(.acento):not(.sair):not(.perigo):not(.entrada):not(.saida) { color: var(--on-surface); background: none; box-shadow: none; }   /* à noite a regra geral punha moldura em volta */

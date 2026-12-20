@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 100;
+const VERSAO = 101;
 let soMemoria = false;
 
 const VAZIO = {
@@ -598,8 +598,29 @@ function gastoPorDiaEntre(de, ate) {
 // ── desfazer ─────────────────────────────────────────────────────────────────
 
 let ultimoDesfazer = null, relogioDesfazer = null;
+/* v101 (20/12): apagar duas coisas em 7 segundos perdia o Desfazer da primeira, porque só cabia um. Agora as ações
+   com volta se empilham: o Desfazer devolve a última e a faixa mostra a de antes. Um aviso sem volta, ou uma folha
+   nova, limpa a pilha como sempre limpou. `desfazerEmPausa` segura o toque duplo, que desfaria duas sem querer. */
+let pilhaDesfazer = [], desfazerEmPausa = false;
 
 function oferecerDesfazer(texto, repor) {
+  if (!repor || !ultimoDesfazer) pilhaDesfazer = [];
+  if (repor) pilhaDesfazer.push({ texto: texto, repor: repor });
+  mostrarDesfazer(texto, repor);
+}
+function desfazerAgora() {
+  if (desfazerEmPausa) return;
+  const resto = ultimoDesfazer ? pilhaDesfazer.slice(0, -1) : [];
+  if (ultimoDesfazer) ultimoDesfazer();
+  esconderDesfazer();
+  if (!resto.length) return;
+  pilhaDesfazer = resto;
+  desfazerEmPausa = true;
+  setTimeout(function () { desfazerEmPausa = false; }, 600);
+  const antes = resto[resto.length - 1];
+  mostrarDesfazer('Antes: ' + antes.texto, antes.repor);
+}
+function mostrarDesfazer(texto, repor) {
   ultimoDesfazer = repor;
   // Sem nada para repor é só um aviso: um "Desfazer" que não faz nada engana.
   document.getElementById('desfazer-btn').hidden = !repor;
@@ -611,6 +632,7 @@ function oferecerDesfazer(texto, repor) {
 function esconderDesfazer() {
   document.getElementById('desfazer').hidden = true;
   ultimoDesfazer = null;
+  pilhaDesfazer = [];
 }
 
 // ── telas ────────────────────────────────────────────────────────────────────
@@ -1899,7 +1921,7 @@ function oDeSempreV2() {
     '<div class="v2-sempre-grade">' + lista.map(function (l) {
       const e = l.tipo === 'entrada', nome = String(l.nota).trim();
       return '<button type="button" class="v2-atalho" data-acao="repetir" data-ref="' + esc(l.id) + '" aria-label="Lançar de novo: ' + esc(nome) + ', ' + (e ? 'entrou ' : 'saiu ') + dinheiro(l.centavos) + '">' +
-        '<span>' + esc(nome) + '</span><b' + (e ? ' class="v-verde"' : '') + '>' + (e ? '+' : '') + dinheiro(l.centavos) + '</b></button>';
+        '<span title="' + esc(nome) + '">' + esc(nome) + '</span><b' + (e ? ' class="v-verde"' : '') + '>' + (e ? '+' : '') + dinheiro(l.centavos) + '</b></button>';
     }).join('') + '</div></section>';
 }
 
@@ -2565,7 +2587,7 @@ function calendarioDoMes(heroiMostraHojeAmanha) {
     const ct = contaNoDia[d], extra = !grande ? '' :
       // v68: a etiqueta da conta já não esconde o que sobrou no dia: os dois aparecem.
       (ct ? '<small class="cal-conta' + (ct[0].paga ? ' paga' : '') + '">' + esc(ct[0].nome) + (ct.length > 1 ? ' +' + (ct.length - 1) : '') + '</small>' : '') +
-      (sobTxt ? '<small class="cal-v' + (sob < 0 ? ' neg' : '') + (ct ? ' com-conta' : '') + '">' + sobTxt + '</small>' : '') +
+      (sobTxt ? '<small class="cal-v' + (sob < 0 ? ' neg' : '') + (ct ? ' com-conta' : '') + (sobTxt.length > 11 ? ' longo' : '') + '">' + sobTxt + '</small>' : '') +
       (vazou[data] ? '<i class="cal-vz" aria-hidden="true"></i>' : '');
     celulas += '<button class="' + classe + '" data-acao="dia-abrir" data-ref="' + data + '" aria-pressed="' + marcado + '" aria-label="' + esc(diz) + '">' +
       (grande ? '<span class="cal-n">' + d + '</span>' + extra : d) + '</button>';
@@ -5836,8 +5858,7 @@ function restaurarCopia() {
 // Botao que passa o clique: sempre uma funcao que CHAMA, nunca a referencia
 // directa -- senao o evento vai como primeiro argumento e vira o valor.
 document.getElementById('desfazer-btn').addEventListener('click', function () {
-  if (ultimoDesfazer) ultimoDesfazer();
-  esconderDesfazer();
+  desfazerAgora();
 });
 
 document.getElementById('lancar-tipo').addEventListener('click', function (ev) {
@@ -6573,10 +6594,11 @@ function cartaoRevisao() {
     }).join('') + (vem.length > 3 ? '<p class="rev-vem-mais">e mais ' + (vem.length - 3) + '</p>' : '') + '</div>' : '') +
     '<p class="seu-dia-sub">Faltou lançar algo?</p>' +
     '<div class="seu-dia-botoes">' +
-      '<button class="btn primario" data-acao="revisao-lancar">Lançar</button>' +
+      // v101: um botão cheio por tela, e ele é o "Novo lançamento". Aqui, os dois que respondem à pergunta têm borda; os de guardar, só texto.
+      '<button class="btn contorno" data-acao="revisao-lancar">Lançar</button>' +
       '<button class="btn contorno" data-acao="revisao-fechar" data-ref="' + esc(rv.chave) + '">Fechar</button>' +
-      '<button class="btn contorno" data-acao="revisao-compartilhar">Compartilhar</button>' +
-      (mes ? '<button class="btn contorno" data-acao="revisao-baixar" data-ref="' + mesDe(rv.P.de) + '">Baixar o mês</button>' : '') +
+      '<button class="btn texto" data-acao="revisao-compartilhar">Compartilhar</button>' +
+      (mes ? '<button class="btn texto" data-acao="revisao-baixar" data-ref="' + mesDe(rv.P.de) + '">Baixar o mês</button>' : '') +
     '</div></section>';
 }
 /** v83 (pedido do dono, 06/12): a semana que atravessa o mês (29 nov a 5 dez) mostrava "Entrou R$ 650,00" logo
