@@ -61,7 +61,7 @@
 
 <!-- Folha de lançamento: uma tela, poucos segundos. 57% de quem abandona
      controlo de finanças cita o custo de registar (Epstein et al. 2016). -->
-<div class="folha" id="folha-lancar" hidden>
+<div class="folha" id="folha-lancar" role="dialog" aria-modal="true" aria-labelledby="lancar-titulo" tabindex="-1" hidden>
   <div class="cabeca">
     <h2 class="folha-titulo" id="lancar-titulo">Novo lançamento</h2>
     <button class="fechar-x" data-fechar-folha aria-label="Fechar"><svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -149,12 +149,13 @@
     </div>
   </div>
   <div class="rodape-folha">
+    <div class="lancar-e-conta" id="lancar-e-conta" role="alert" hidden></div>
     <button class="btn primario" id="lancar-confirmar" data-lancar="saida">Lançar saída</button>
   </div>
 </div>
 
 <!-- Folha genérica: conta nova, empréstimo novo, devolução -->
-<div class="folha" id="folha-form" hidden>
+<div class="folha" id="folha-form" role="dialog" aria-modal="true" aria-labelledby="form-titulo" tabindex="-1" hidden>
   <div class="cabeca">
     <span class="rotulo" id="form-titulo"></span>
     <button class="btn pequeno" data-fechar-folha>Fechar</button>
@@ -164,7 +165,7 @@
 
 <!-- Desfazer vence confirmar (lei do produto-senior) -->
 <div class="desfazer" id="desfazer" hidden>
-  <span id="desfazer-texto"></span>
+  <span id="desfazer-texto" role="status"></span>
   <button class="btn pequeno" id="desfazer-btn">Desfazer</button>
 </div>
 

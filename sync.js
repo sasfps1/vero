@@ -46,6 +46,12 @@
   const LOCAIS_CONTA = ['tipo', 'cada', 'n', 'mesBase', 'parcelas', 'p1', 'fim', 'estimado', 'debito', 'base', 'categoria'];
   const LOCAIS_LANC = ['cart', 'prog', 'parc'];
   const TABELAS = Object.keys(CAMPOS);
+  /* v106 · O QUE SÓ VIVE NESTE APARELHO É DE UMA PESSOA. Parcela, conta anual, meta, notinha, cartão e ajustes não sobem para o banco.
+     Até a v105, sair da conta apagava as contas daqui sem avisar e deixava as metas e notinhas à vista de quem entrasse depois; e, se a
+     sessão vencesse e outra pessoa entrasse, os lançamentos da primeira SUBIAM para a casa da segunda. Agora ficam guardados com o nome
+     de quem os fez (K_GUARDADO + uid) e só voltam para ela. Prova: provas/prova-v106.js */
+  const K_GUARDADO = 'vero.guardado.', K_RECUSADOS = 'vero.recusados';
+  const DO_APARELHO = ['tema', 'ouvirAoAbrir', 'avisoMicrofone'];   // gosto do aparelho, não da pessoa
 
   function ler(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; /* segue em memória */ } }
@@ -53,6 +59,21 @@
   let sb = null, sessao = null, eu = ler(K_EU), espelho = ler(K_ESPELHO), fila = ler(K_FILA) || [];
   bancoTemDivisao = !!(eu && eu.temDivisao); bancoTemAgenda = !!(eu && eu.temAgenda); bancoTemMarcas = !!(eu && eu.temMarcas);
   let enviando = false, enviados = 0, recusados = 0, semRede = false, puxando = false, repuxar = false;
+  // v106: o que o banco não aceitou fica numa lista, com o conteúdo, até a pessoa tentar de novo ou tirar.
+  let naoAceitos = Array.isArray(ler(K_RECUSADOS)) ? ler(K_RECUSADOS) : [];
+  recusados = naoAceitos.filter(function (x) { return !x.visto; }).length;
+  let recusasSalvas = true;
+  /** Outra janela pode ter mexido na lista: relê antes de mudar, como a fila já faz. */
+  function relerRecusas() {
+    if (!recusasSalvas) return;   // sem espaço para gravar: a da memória é a mais nova
+    const g = ler(K_RECUSADOS);
+    naoAceitos = Array.isArray(g) ? g.filter(function (x) { return x && x.op; }) : [];
+  }
+  const K_AJUSTES = 'vero.ajustesDe';   // v106: metas e carteiras de quem saiu sem ter casa ainda
+  const K_SAIU = 'vero.saiu';   // v106: quem saiu por último. O que ficar solto no aparelho só sobe sem pergunta para a própria pessoa
+  let trocas = 0;       // v106: quantas vezes a pessoa deste aparelho mudou; quem começou antes não escreve depois
+  let devolvida = '';   // de quem a guarda já voltou nesta abertura
+  let deVolta = null;   // as marcas locais de quem acabou de voltar, até a primeira leitura
   let relerNoFim = false, relogioFila = null, relogioPuxar = null, canal = null, nomes = {}, codigo = eu ? eu.codigo : null;
   let nomesVaga = (eu && eu.nomesVaga) || {}, decidirLocal = null, bancoTemDesde = !!(eu && eu.temDesde);
   /* ⭐ Carteiras (03/11, Vero para muita gente): "de quem são os números" deixou de ser duas
@@ -125,7 +146,7 @@
     const aquiPorId = {};
     (S.lancamentos || []).forEach(function (l) { aquiPorId[l.id] = l; });
     lancamentos.forEach(function (l) {
-      const r = d.lancamentos[l.id], aqui = aquiPorId[l.id];
+      const r = d.lancamentos[l.id], aqui = aquiPorId[l.id] || (deVolta && deVolta.lanc[l.id]);
       MARCAS.forEach(function (k) {
         if (r && r[k] !== undefined && r[k] !== null) l[k] = r[k];
         else if (aqui && aqui[k] !== undefined) l[k] = aqui[k];
@@ -148,7 +169,7 @@
         if (aqui && aqui.total) { c.total = aqui.total; c.com = aqui.com; c.outroPagou = aqui.outroPagou; }
       }
       // v82: o que só este aparelho sabe desta conta (a repetição, o débito, o valor que muda) volta junto
-      const daqui = S.contas.find(function (x) { return x.id === r.id; });
+      const daqui = S.contas.find(function (x) { return x.id === r.id; }) || (deVolta && deVolta.contas[r.id]);
       if (daqui) LOCAIS_CONTA.forEach(function (k) { if (daqui[k] !== undefined) c[k] = daqui[k]; });
       return c;
     });
@@ -287,6 +308,7 @@
   /* v77 · outra janela deste navegador salvou: esta passa a usar os mesmos dados, em vez de gravar os
      antigos por cima. Se a outra saiu da conta ou entrou noutra, recarrega. */
   window.addEventListener('storage', function (ev) {
+    if (ev.key === K_RECUSADOS && eu) { relerRecusas(); recusados = naoAceitos.filter(function (x) { return !x.visto; }).length; return; }
     if (ev.key !== CHAVE || !ev.newValue) return;
     const e2 = ler(K_EU), mudou = !!eu !== !!e2 || (eu && e2 && (eu.uid !== e2.uid || eu.casa !== e2.casa));
     if (mudou) { if (location.reload) location.reload(); return; }
@@ -330,17 +352,19 @@
     fila = filaDoAparelho();
     if (!fila.length) return;
     enviando = true;
-    const op = fila[0], enviada = JSON.stringify(op);
+    const op = fila[0], enviada = JSON.stringify(op), quem = eu.uid, daVez = trocas;
     let res;
     try { res = await enviar(op); } catch (e) { res = { error: e }; }
     enviando = false;
+    // v106: enquanto a resposta não vinha, a pessoa saiu. O resultado é dela e vai para a guarda dela, nunca para a lista de quem entrou.
+    if (daVez !== trocas) { if (!(res.error && vaiPassar(res.status))) respostaDeQuemSaiu(quem, op, enviada, !!res.error); return drenar(); }
     if (res.error && vaiPassar(res.status)) {
       semRede = true;
       relogioFila = setTimeout(drenar, 20000);
       redesenhar();
       return;
     }
-    if (res.error) { recusados++; relerNoFim = true; } else recentes.push(op);
+    if (res.error) { guardarRecusa(op); relerNoFim = true; } else { recentes.push(op); esquecerRecusa(op.t, op.k, op); }
     // Compara o conteúdo: se a linha mudou enquanto subia, a versão nova continua na fila.
     fila = filaDoAparelho().filter(function (x) { return JSON.stringify(x) !== enviada; });
     filaSalva = gravar(K_FILA, fila);
@@ -351,6 +375,289 @@
     // banco tem de verdade.
     if (relerNoFim) { relerNoFim = false; puxar(); }
     redesenhar();
+  }
+
+  // ── o que o banco não aceitou (v106) ──────────────────────────────────────
+
+  function gravarNaoAceitos() { recusasSalvas = gravar(K_RECUSADOS, naoAceitos.length ? naoAceitos : null); }
+  /** O banco não guarda o cartão nem a parcela: sem levar isto junto, "Tentar de novo" devolvia a compra fora da fatura. */
+  function marcasDaOp(op) {
+    const campos = op.t === 'lancamentos' ? LOCAIS_LANC : op.t === 'fixas' ? LOCAIS_CONTA : [];
+    const x = campos.length ? (op.t === 'fixas' ? S.contas : S.lancamentos).find(function (y) { return y.id === op.k; }) : null, m = {};
+    if (x) campos.forEach(function (c) { if (x[c] !== undefined) m[c] = x[c]; });
+    return m;
+  }
+  function respostaDeQuemSaiu(uid, op, enviada, recusou) {
+    const mesma = eu && eu.uid === uid, g = mesma ? null : ler(K_GUARDADO + uid);
+    if (mesma) {   // saiu e já voltou: a fila de agora é a dela
+      if (recusou) guardarRecusa(op);
+      fila = filaDoAparelho().filter(function (x) { return JSON.stringify(x) !== enviada; });
+      filaSalva = gravar(K_FILA, fila);
+      relerNoFim = false; agendarPuxar();
+      return;
+    }
+    if (!g || typeof g !== 'object') return;
+    g.fila = (Array.isArray(g.fila) ? g.fila : []).filter(function (x) { return JSON.stringify(x) !== enviada; });
+    if (recusou) g.naoAceitos = (Array.isArray(g.naoAceitos) ? g.naoAceitos : []).concat([{ op: op, em: hoje(), marcas: (op.t === 'fixas' ? g.contas : g.lanc || {})[op.k] || {} }]);
+    gravar(K_GUARDADO + uid, g);
+  }
+  /** Recusado o valor e depois o nome: as duas correções ficam. A segunda apagava a primeira. */
+  function somarRecusa(velha, op) {
+    if (velha.op !== 'poe' || op.op !== 'poe') return op;
+    if (!ehEdicao(op)) return op;
+    if (!ehEdicao(velha)) return { op: 'poe', t: op.t, k: op.k, linha: op.linha };   // o registro nunca entrou: continua sendo novo
+    const novas = camposMudados(op), antigas = camposMudados(velha), linha = Object.assign({}, op.linha), base = Object.assign({}, op.base);
+    Object.keys(antigas).forEach(function (c) { if (novas[c] === undefined) { linha[c] = antigas[c]; base[c] = velha.base[c]; } });
+    return Object.assign({}, op, { linha: linha, base: base });
+  }
+  function guardarRecusa(op) {
+    relerRecusas();
+    const velha = naoAceitos.find(function (x) { return x.op.t === op.t && x.op.k === op.k; });
+    if (velha) op = somarRecusa(velha.op, op);
+    naoAceitos = naoAceitos.filter(function (x) { return !(x.op.t === op.t && x.op.k === op.k); });
+    naoAceitos.push({ op: op, em: hoje(), marcas: marcasDaOp(op) });
+    recusados++;
+    gravarNaoAceitos();
+  }
+  /** `subiu`: o que o banco aceitou agora. Mudar só o nome não resolve a correção de valor que ele recusou. */
+  function esquecerRecusa(t, k, subiu) {
+    relerRecusas();
+    const antes = naoAceitos.length;
+    const cobre = function (op) {
+      if (!subiu || subiu.op === 'tira') return true;
+      if (op.op === 'tira') return false;
+      if (!ehEdicao(op) || !ehEdicao(subiu)) return true;
+      const m = camposMudados(subiu);
+      return Object.keys(camposMudados(op)).every(function (c) { return m[c] !== undefined; });
+    };
+    naoAceitos = naoAceitos.filter(function (x) { return !(x.op.t === t && x.op.k === k && cobre(x.op)); });
+    if (naoAceitos.length !== antes) gravarNaoAceitos();
+  }
+  function nomeDaOp(op) {
+    const l = op.linha || {}, valor = l.valor ? ' · ' + dinheiro(l.valor).replace(/ /g, '\u00a0') : '', quando = l.data ? ' · ' + dataCurta(l.data) : '';
+    return (l.nota || l.nome || l.pessoa || l.titulo || l.categoria || (l.tipo === 'entrada' ? 'Entrada' : 'Saída')) + valor + quando;
+  }
+  window.veroRecusados = function () {
+    relerRecusas();
+    naoAceitos.forEach(function (x) { x.visto = true; });
+    recusados = 0;
+    gravarNaoAceitos();
+    abrirForm('Não foram aceitos',
+      '<p class="frase" style="margin:14px 0">' + (naoAceitos.length ? 'O servidor não aceitou o que está aqui. Nada foi perdido: você decide o que fazer com cada um.' : 'Não há mais nada aqui.') + '</p>' +
+      naoAceitos.map(function (x) {
+        const ref = esc(x.op.t + '|' + x.op.k);
+        return linhaAjuste(esc(nomeDaOp(x.op)), x.op.op === 'tira' ? 'Você pediu para apagar, mas continua nas suas contas' : ehEdicao(x.op) ? 'Uma correção sua. Vale o que estava antes' : 'Um registro novo. Ainda não entra nas suas contas',
+          botao('recusado-tentar', ref, 'Tentar de novo') + botao('recusado-tirar', ref, 'Tirar da lista', true)).replace('class="ajuste"', 'class="ajuste nao-aceito"');
+      }).join(''));
+  };
+  window.veroRecusado = function (ref, tentar) {
+    const i = String(ref).indexOf('|'), t = String(ref).slice(0, i), k = String(ref).slice(i + 1);
+    relerRecusas();
+    const x = naoAceitos.find(function (y) { return y.op.t === t && y.op.k === k; });
+    if (!x) return;
+    esquecerRecusa(t, k);
+    let aviso = tentar ? 'Enviando de novo' : 'Tirado da lista';
+    if (tentar && filaDoAparelho().some(function (y) { return y.t === t && y.k === k; })) { tentar = false; aviso = 'Você já mudou esse registro depois. Vale a mudança mais nova.'; }
+    else if (tentar && espelho && (x.op.op === 'tira' || ehEdicao(x.op)) && !(espelho[t] || {})[k]) { tentar = false; aviso = 'Esse registro já não existe na casa.'; }
+    if (tentar && eu && espelho) {
+      const autores = {}, m = x.marcas || {};
+      // veio de outra casa: a carteira de lá não existe aqui, e o registro ficaria fora da vista dela
+      if (x.op.op === 'poe' && !ehEdicao(x.op) && x.op.linha && x.op.linha.conta && carteiras.length && !carteiras.some(function (c) { return c.id === x.op.linha.conta; })) x.op.linha.conta = eu.vaga;
+      deVolta = { contas: {}, lanc: {} };
+      deVolta[t === 'fixas' ? 'contas' : 'lanc'][k] = m;
+      S.lancamentos.forEach(function (l) { autores[l.id] = l.autor || null; });
+      enfileirar([x.op]);
+      aplicarOp(espelho, x.op);
+      gravar(K_ESPELHO, espelho);
+      S = estadoDe(espelho, autores, S.config);
+      deVolta = null;
+      guardar();
+      drenar();
+    }
+    redesenhar();
+    if (naoAceitos.length) window.veroRecusados(); else fecharFolhas();
+    oferecerDesfazer(aviso, null);
+  };
+
+  // ── o que é só deste aparelho, guardado por pessoa (v106) ─────────────────
+
+  function configDoAparelho() {
+    const c = {};
+    DO_APARELHO.forEach(function (k) { if (S.config[k] !== undefined) c[k] = S.config[k]; });
+    return c;
+  }
+  function soDaqui() {
+    relerRecusas();
+    const g = { casa: eu.casa, em: hoje(), config: Object.assign({}, S.config), contasAqui: [], contas: {}, lanc: {}, fila: filaDoAparelho(), naoAceitos: naoAceitos };
+    DO_APARELHO.forEach(function (k) { delete g.config[k]; });
+    const marcas = LOCAIS_LANC.concat(bancoTemMarcas ? [] : MARCAS), daConta = LOCAIS_CONTA.concat(bancoTemDivisao ? [] : ['total', 'com', 'outroPagou']);
+    const pega = function (x, campos) { const o = {}; campos.forEach(function (k) { if (x[k] !== undefined) o[k] = x[k]; }); return Object.keys(o).length ? o : null; };
+    S.lancamentos.forEach(function (l) { const o = pega(l, marcas); if (o) g.lanc[l.id] = o; });
+    S.contas.forEach(function (c) { if (c.aparelho) { g.contasAqui.push(c); return; } const o = pega(c, daConta); if (o) g.contas[c.id] = o; });
+    if (!bancoTemAgenda) g.agenda = S.agenda;
+    // Sem a primeira leitura (sinal ruim), nada entrou na fila ainda: o que está na tela só existe aqui.
+    g.soltos = [];
+    if (!espelho) {
+      const d = linhasDe(S), saiu = ler(K_SAIU), naFila = {};
+      g.fila.forEach(function (op) { naFila[op.t + '|' + op.k] = 1; });
+      TABELAS.forEach(function (t) { Object.keys(d[t]).forEach(function (k) { if (!naFila[t + '|' + k]) g.soltos.push({ op: 'poe', t: t, k: k, linha: d[t][k] }); }); });
+      if (g.soltos.length && saiu && saiu !== eu.uid) g.soltosDeOutra = true;   // na volta, pergunta antes de juntar
+    }
+    return g;
+  }
+  /** Antes de perguntar "Juntar?" e de contar o que há aqui: o que ficou solto volta para a tela, com as marcas do cartão. */
+  function trazerSoltos(g) {
+    const d = linhasDe(S), autores = {};
+    g.soltos.forEach(function (op) { if (op && d[op.t] && op.linha && !d[op.t][op.k]) d[op.t][op.k] = op.linha; });
+    S.lancamentos.forEach(function (l) { autores[l.id] = l.autor || null; });
+    deVolta = { contas: g.contas || {}, lanc: g.lanc || {} };
+    S = estadoDe(d, autores, S.config);
+    deVolta = null;
+  }
+  /** O que guardar desta pessoa. Se ela voltou e a primeira leitura não terminou, o que já estava guardado ainda é
+      a verdade: junta com o de agora. Antes, sair de novo com sinal ruim gravava uma guarda vazia por cima. */
+  function guardaCompleta() {
+    const g = soDaqui(), v = devolvida === eu.uid ? null : ler(K_GUARDADO + eu.uid);
+    if (!v || typeof v !== 'object' || !v.config) return g;
+    const lista = function (x) { return Array.isArray(x) ? x : []; }, chaveOp = function (op) { return op.t + '|' + op.k; };
+    const falta = function (velha, nova, cara) { const tem = {}; nova.forEach(function (x) { tem[cara(x)] = 1; }); return velha.filter(function (x) { return x && !tem[cara(x)]; }); };
+    g.config = juntarConfig(v.config, g.config);
+    g.contasAqui = falta(lista(v.contasAqui), g.contasAqui, function (c) { return c.id; }).concat(g.contasAqui);
+    g.contas = Object.assign({}, v.contas, g.contas);
+    g.lanc = Object.assign({}, v.lanc, g.lanc);
+    if (v.agenda && !(g.agenda && g.agenda.length)) g.agenda = v.agenda;
+    if (v.casa === g.casa) {
+      g.soltos = falta(lista(v.soltos), g.soltos, chaveOp).concat(g.soltos);
+      if (v.soltosDeOutra) g.soltosDeOutra = true;
+    }
+    if (v.casa === g.casa) g.fila = falta(lista(v.fila), g.fila, chaveOp).concat(g.fila);
+    g.naoAceitos = falta(lista(v.naoAceitos).concat(v.casa === g.casa ? [] : deOutraCasa(v)), g.naoAceitos, function (x) { return chaveOp(x.op); }).concat(g.naoAceitos);
+    return g;
+  }
+  /** Registros novos que esperavam envio para uma casa em que a pessoa já não está: vão para a lista, e ela decide. */
+  function deOutraCasa(g) {
+    return (Array.isArray(g.fila) ? g.fila : []).concat(Array.isArray(g.soltos) ? g.soltos : []).filter(function (op) { return op && op.op === 'poe' && op.linha && !ehEdicao(op) && op.t !== 'categorias'; })
+      .map(function (op) { return { op: op, em: hoje(), marcas: ((op.t === 'fixas' ? g.contas : g.lanc) || {})[op.k] || {} }; });
+  }
+  /** Tira a pessoa deste aparelho. `limpar`: nem para ela fica nada. */
+  function tirarDoAparelho(limpar) {
+    if (eu && ajustesDeixados().length) separarAjustes();   // saiu sem responder à pergunta: o que é de outra pessoa não vai na guarda desta
+    const chave = eu && K_GUARDADO + eu.uid, g = eu && !limpar ? guardaCompleta() : null;
+    trocas++; devolvida = '';
+    const limpo = configDoAparelho();
+    // Guarda antes de limpar; se não couber, tenta de novo depois, com o espaço que a limpeza abriu.
+    let guardou = !g || gravar(chave, g);
+    esquecer();
+    S = estrutura({ config: limpo });
+    // aparelho cheio: guardar() não grava, e os registros desta pessoa ficavam para quem abrisse depois
+    if (soMemoria) { try { localStorage.removeItem(CHAVE); soMemoria = false; } catch (e) { /* sem acesso ao armazenamento */ } }
+    guardar();
+    if (!guardou) guardou = gravar(chave, g);
+    if (limpar && chave) { try { localStorage.removeItem(chave); } catch (e) { /* sem acesso ao armazenamento */ } }
+    return guardou;
+  }
+  function juntarConfig(dela, daqui) {
+    const c = Object.assign({}, daqui), padrao = VAZIO.config, cara = function (x) { return x && x.id ? 'id:' + x.id : JSON.stringify(x); };
+    Object.keys(dela).forEach(function (k) {
+      const a = daqui[k], v = dela[k];
+      if (k === 'limite' || k.indexOf('limite_') === 0) { c[k] = v; return; }   // a tela vazia já tinha calculado um limite de hoje, e ele valia no lugar do dela
+      if (a === undefined || JSON.stringify(a) === JSON.stringify(padrao[k])) { c[k] = v; return; }
+      if (!Array.isArray(a) || !Array.isArray(v)) return;   // o que foi escolhido agora vale mais
+      const tem = {};
+      a.forEach(function (x) { tem[cara(x)] = 1; });
+      c[k] = a.concat(v.filter(function (x) { return !tem[cara(x)]; }));
+    });
+    return c;
+  }
+  /* Metas, carteiras e parcelas de quem saiu sem ter casa ficam no aparelho. O app não tem como saber se quem entra depois é
+     a mesma pessoa com outra conta ou outra pessoa: pergunta, junto com os lançamentos. A lista diz quem deixou o quê. */
+  function ajustesDeixados() { const l = ler(K_AJUSTES); return Array.isArray(l) ? l.filter(function (a) { return a && a.uid && a.config && Array.isArray(a.contasAqui); }) : []; }
+  function caraDe(x) { return x && x.id ? 'id:' + x.id : JSON.stringify(x); }
+  function semOs(lista, outros) {
+    const tem = {};
+    outros.forEach(function (x) { tem[caraDe(x)] = 1; });
+    return lista.filter(function (x) { return !tem[caraDe(x)]; });
+  }
+  function deixarAjustes(uid) {
+    const antes = ajustesDeixados().filter(function (a) { return a.uid !== uid; }), c = Object.assign({}, S.config);
+    let contas = S.contas.filter(function (x) { return x.aparelho; });
+    DO_APARELHO.forEach(function (k) { delete c[k]; });
+    antes.forEach(function (a) {   // o que outra pessoa já tinha deixado continua sendo dela
+      Object.keys(a.config).forEach(function (k) {
+        if (Array.isArray(a.config[k]) && Array.isArray(c[k])) c[k] = semOs(c[k], a.config[k]);
+        else if (JSON.stringify(a.config[k]) === JSON.stringify(c[k])) delete c[k];
+      });
+      contas = semOs(contas, a.contasAqui);
+    });
+    gravar(K_AJUSTES, antes.concat([{ uid: uid, config: c, contasAqui: contas }]));
+  }
+  /** Quantas metas, carteiras, notinhas e contas daqui ainda estão à vista e são de quem saiu. */
+  function quantosAjustes() {
+    let n = 0;
+    ajustesDeixados().forEach(function (a) {
+      ['metasLista', 'carteirasAqui', 'notas'].forEach(function (k) {
+        const era = a.config[k], agora = S.config[k];
+        if (Array.isArray(era) && Array.isArray(agora)) n += agora.length - semOs(agora, era).length;
+      });
+      n += S.contas.filter(function (c) { return c.aparelho && a.contasAqui.some(function (x) { return x.id === c.id; }); }).length;
+    });
+    return n;
+  }
+  /** "Juntar": as listas somam. Reserva, ciclo e outros ajustes de um valor só ficam os de quem entrou, se ela já tinha os seus guardados. */
+  function juntarAjustes() {
+    const g = ler(K_GUARDADO + eu.uid), dela = (devolvida !== eu.uid && g && g.config) || {};
+    ajustesDeixados().forEach(function (a) {
+      Object.keys(a.config).forEach(function (k) {
+        if (Array.isArray(a.config[k]) || dela[k] === undefined || JSON.stringify(S.config[k]) !== JSON.stringify(a.config[k])) return;
+        if (VAZIO.config[k] === undefined) delete S.config[k]; else S.config[k] = JSON.parse(JSON.stringify(VAZIO.config[k]));
+      });
+    });
+    gravar(K_AJUSTES, null);
+  }
+  /** "Deixar de fora": sai da vista de quem entrou e vai para a guarda de quem deixou. */
+  function separarAjustes() {
+    const ficam = ajustesDeixados().filter(function (a) {
+      const v = ler(K_GUARDADO + a.uid) || {};
+      const g = Object.assign({ casa: null, em: hoje(), contas: {}, lanc: {}, fila: [], naoAceitos: [], soltos: [] }, v);
+      g.config = v.config ? juntarConfig(v.config, a.config) : a.config;
+      const tinha = Array.isArray(v.contasAqui) ? v.contasAqui : [];
+      g.contasAqui = tinha.concat(semOs(a.contasAqui, tinha));
+      if (!gravar(K_GUARDADO + a.uid, g)) return true;   // sem espaço: fica à vista, mas não se perde
+      Object.keys(a.config).forEach(function (k) {
+        const era = a.config[k], agora = S.config[k], padrao = VAZIO.config[k];
+        if (Array.isArray(era) && Array.isArray(agora)) S.config[k] = semOs(agora, era);
+        else if (JSON.stringify(era) === JSON.stringify(agora)) { if (padrao === undefined) delete S.config[k]; else S.config[k] = JSON.parse(JSON.stringify(padrao)); }
+      });
+      S.contas = S.contas.filter(function (c) { return !(c.aparelho && a.contasAqui.some(function (x) { return x.id === c.id; })); });
+      return false;
+    });
+    gravar(K_AJUSTES, ficam.length ? ficam : null);
+    guardar();
+  }
+  /** Chamado no meio da leitura, sem nenhum desenho entre isto e o estado novo: a parcela do cartão não pode ser lançada duas vezes. */
+  function devolverDaPessoa() {
+    const g = ler(K_GUARDADO + eu.uid);
+    if (devolvida === eu.uid || !g || typeof g !== 'object' || !g.config || typeof g.config !== 'object') return false;
+    ['contasAqui', 'fila', 'naoAceitos'].forEach(function (k) { g[k] = (Array.isArray(g[k]) ? g[k] : []).filter(function (x) { return x && typeof x === 'object'; }); });
+    g.naoAceitos = g.naoAceitos.filter(function (x) { return x.op && x.op.t; });
+    deVolta = { contas: g.contas || {}, lanc: g.lanc || {} };
+    const tem = {};
+    S.contas.forEach(function (c) { tem[c.id] = 1; });
+    (g.contasAqui || []).forEach(function (c) { if (!tem[c.id]) S.contas.push(c); });
+    if (Array.isArray(g.agenda) && !bancoTemAgenda && !S.agenda.length) S.agenda = g.agenda;
+    S.config = juntarConfig(g.config, S.config);
+    if (g.casa === eu.casa) {
+      const naFila = {};
+      fila = filaDoAparelho();
+      fila.forEach(function (op) { naFila[op.t + '|' + op.k] = 1; });
+      const falta = (g.fila || []).filter(function (op) { return !naFila[op.t + '|' + op.k]; });
+      if (falta.length) { fila = falta.concat(fila); filaSalva = gravar(K_FILA, fila); }
+    } else g.naoAceitos = g.naoAceitos.concat(deOutraCasa(g));
+    g.naoAceitos.forEach(function (x) { if (!naoAceitos.some(function (y) { return y.op.t === x.op.t && y.op.k === x.op.k; })) naoAceitos.push(x); });
+    gravarNaoAceitos();
+    recusados = naoAceitos.filter(function (x) { return !x.visto; }).length;
+    devolvida = eu.uid;
+    return true;
   }
 
   // ── leitura ───────────────────────────────────────────────────────────────
@@ -404,6 +711,8 @@
     if (!eu || !sb) return;
     if (puxando) { repuxar = true; return; }
     puxando = true;
+    const daVez = trocas, casaLida = eu.casa;
+    const valer = function () { if (daVez !== trocas || !eu || eu.casa !== casaLida) throw new Error('a pessoa mudou no meio da leitura'); };
     try {
       let lido, antes;
       // Se algo foi enviado enquanto se lia, a leitura já nasceu velha.
@@ -411,9 +720,11 @@
         antes = enviados;
         recentes = [];
         lido = await lerTudo();
+        valer();
         if (antes === enviados) break;
       }
       const mem = await sb.from('membros').select('user_id,nome,vaga,papel').eq('casa_id', eu.casa);
+      valer();
       // v77: com a sessão vencida, o banco responde listas vazias sem dar erro. Quem está na casa sempre
       // se vê entre os membros; se não se vê, esta leitura não pode esvaziar a tela.
       if (!mem.error && !(mem.data || []).some(function (m) { return m.user_id === eu.uid; })) throw new Error('leitura sem a própria pessoa');
@@ -430,12 +741,14 @@
       }
       const cart = await sb.from('carteiras').select('id,nome,privada,dono,ordem').eq('casa_id', eu.casa)
         .order('ordem').order('criado_em');
+      valer();
       if (!cart.error) {
         carteiras = cart.data;
         eu.carteiras = carteiras;
         gravar(K_EU, eu);
       }
       const casa = await sb.from('casas').select('codigo').eq('id', eu.casa);
+      valer();
       if (!casa.error && casa.data[0]) {
         codigo = casa.data[0].codigo;
         eu.codigo = codigo;
@@ -443,6 +756,8 @@
       }
       // Na primeira ligação, o que já estava neste aparelho sobe para o servidor.
       if (!espelho) {
+        const daGuarda = devolvida === eu.uid ? null : ler(K_GUARDADO + eu.uid), temSoltos = !!daGuarda && daGuarda.casa === eu.casa && Array.isArray(daGuarda.soltos) && daGuarda.soltos.length > 0;
+        if (temSoltos) trazerSoltos(daGuarda);
         const local = linhasDe(S), novos = [];
         for (const t of TABELAS) {
           if (t === 'agenda' && !bancoTemAgenda) continue;
@@ -454,7 +769,14 @@
         // pessoa. Quem decide é o dono; recusar baixa a cópia antes de limpar o aparelho.
         const registros = novos.filter(function (op) { return op.t !== 'categorias'; }).length;
         // Casa só dele, recém-criada: não há com quem dividir, então o que lançou antes sobe sem perguntar.
-        if (!registros || pessoas.length <= 1 || await perguntarSeJunta(registros)) enfileirar(novos);
+        const saiu = ler(K_SAIU), deOutra = (!!saiu && saiu !== eu.uid) || (temSoltos && !!daGuarda.soltosDeOutra);
+        const ajustes = quantosAjustes();
+        const junta = ajustes || (registros && (pessoas.length > 1 || deOutra)) ? await perguntarSeJunta(registros, ajustes) : true;
+        valer();
+        // sem nada para mostrar na pergunta, os ajustes miúdos de quem saiu vão para a guarda dela sem perguntar
+        if (junta && (ajustes || registros)) juntarAjustes(); else if (ajustesDeixados().length) separarAjustes();
+        gravar(K_SAIU, null);
+        if (junta) enfileirar(novos);
       }
       if (bancoTemAgenda) {
         // Marcado neste aparelho e nunca enviado (o banco ainda não tinha a agenda): sobe agora.
@@ -470,20 +792,29 @@
         gravar(K_EU, eu);
       }
       // v77: também o que subiu depois da leitura das tabelas (a leitura não o tem, e a fila já não o tem)
+      const voltou = devolverDaPessoa();   // v106
       fila = filaDoAparelho();
       for (const op of recentes.concat(fila)) aplicarOp(lido.d, op);
       espelho = lido.d;
       gravar(K_ESPELHO, espelho);
       S = estadoDe(espelho, lido.autores, S.config);
       guardar();
+      if (voltou) {
+        deVolta = null;
+        // Só solta o que estava guardado depois de ver que o estado novo ficou mesmo gravado.
+        try { if (localStorage.getItem(CHAVE) === JSON.stringify(S)) localStorage.removeItem(K_GUARDADO + eu.uid); } catch (e) { /* fica guardado, e volta na próxima leitura */ }
+      }
       semRede = false;
       redesenhar();
       drenar();
     } catch (e) {
-      semRede = true;
-      clearTimeout(relogioPuxar);
-      relogioPuxar = setTimeout(puxar, 20000);
-      redesenhar();
+      if (daVez !== trocas || !eu || eu.casa !== casaLida) { if (eu) repuxar = true; }   // relê já, com quem está agora
+      else {
+        semRede = true;
+        clearTimeout(relogioPuxar);
+        relogioPuxar = setTimeout(puxar, 20000);
+        redesenhar();
+      }
     }
     puxando = false;
     if (repuxar) { repuxar = false; puxar(); }
@@ -514,13 +845,21 @@
 
   function esquecer() {
     eu = null; espelho = null; fila = []; codigo = null; nomes = {}; nomesVaga = {}; carteiras = []; pessoas = []; conversa = [];
+    naoAceitos = []; recusados = 0; deVolta = null; gravar(K_RECUSADOS, null);
     mudarVista('todos');
     gravar(K_EU, null); gravar(K_ESPELHO, null); gravar(K_FILA, []); gravar(K_CHAT, []);
     if (canal) { sb.removeChannel(canal); canal = null; }
   }
 
   async function ligar(user) {
+    // v106: a sessão de uma pessoa venceu e entrou outra. O que é da primeira sai da frente antes de qualquer leitura.
+    if (eu && eu.uid !== user.id) {
+      tirarDoAparelho(false);
+      if (window.veroSoltarAvisos) window.veroSoltarAvisos();   // os avisos eram da outra; quem entrou liga os seus
+    }
     sessao = user;
+    const deixados = ajustesDeixados(), deOutros = deixados.filter(function (a) { return a.uid !== user.id; });
+    if (deOutros.length !== deixados.length) gravar(K_AJUSTES, deOutros.length ? deOutros : null);   // é a própria pessoa: continua tudo com ela
     const r = await sb.from('membros').select('casa_id,vaga').eq('user_id', user.id);
     if (r.error) {
       // Sem sinal, quem já estava ligado continua a trabalhar com o que tem.
@@ -971,11 +1310,12 @@
 
   /** Promessa que só acaba com a escolha: não há como sair sem decidir, e o que está
       no aparelho não se mexe até lá. */
-  function perguntarSeJunta(n) {
+  function perguntarSeJunta(n, ajustes) {
+    const mais = 'metas, cartões ou contas programadas';
     return new Promise(function (acabar) {
       const p = document.getElementById('portao');
       p.innerHTML = '<div class="portao-caixa">' + MARCA +
-        '<p class="frase">Este aparelho tem ' + n + (n === 1 ? ' registro que não está' : ' registros que não estão') + ' na sua conta. O que fazer?</p>' +
+        '<p class="frase">Este aparelho tem ' + (n ? n + (n === 1 ? ' registro que não está' : ' registros que não estão') + ' na sua conta' + (ajustes ? ', e também ' + mais : '') : mais + ' de quem usou antes') + '. O que fazer?</p>' +
         '<button class="btn primario" id="local-juntar">Juntar à minha conta</button>' +
         '<button class="btn" id="local-fora">Deixar de fora e baixar uma cópia</button>' +
         '<p class="frase" style="margin-top:14px">Juntar coloca tudo na conta, e a outra pessoa da casa também vê. Deixar de fora tira do aparelho, e a cópia baixada pode ser restaurada depois.</p>' +
@@ -1035,24 +1375,56 @@
 
   /* ⚠️ Só neste aparelho. O padrão do Supabase encerra TODAS as sessões: sair no PC
      derrubava o celular, e sem "esqueci a senha" isso trancava o dono para fora. */
-  async function sair() {
-    await sb.auth.signOut({ scope: 'local' });
-    esquecer();
+  /** `limpar`: não deixa nada guardado neste aparelho. `apagada`: a conta já não existe no banco, então sai de qualquer jeito. */
+  async function sair(limpar, apagada) {
+    if (!apagada && navigator.onLine === false) { fecharFolhas(); return oferecerDesfazer('Para sair da conta é preciso internet. Tente de novo quando voltar.', null); }
+    if (window.veroSoltarAvisos) await window.veroSoltarAvisos();
+    const r = await sb.auth.signOut({ scope: 'local' });
+    if (r && r.error && !apagada) { fecharFolhas(); return oferecerDesfazer('Não deu para sair agora. Tente de novo. Se você recebia avisos aqui, ligue de novo em Configurações.', null); }
+    // v106: sem casa, nada disto foi enviado para lugar nenhum. Sai da sessão e deixa no aparelho, como era antes de entrar.
+    const deQuem = eu ? eu.uid : sessao && sessao.id;
+    const semCasa = !eu && !limpar && !apagada, tem = semCasa && S.lancamentos.length + S.contas.length + S.emprestimos.length > 0;
+    const guardou = semCasa || tirarDoAparelho(!!limpar);
+    gravar(K_SAIU, deQuem || null);
+    if (semCasa && deQuem) deixarAjustes(deQuem);
     sessao = null;
-    S = estrutura({ config: S.config });
-    guardar();
     fecharFolhas();
     location.hash = '#/inicio';
     desenhar();
     gravar(K_SEM_CONTA, null);
     mostrarPortao(false);
+    if (!guardou) oferecerDesfazer('Este aparelho está sem espaço: as parcelas, metas e ajustes daqui não ficaram guardados.', null);
+    else if (tem) oferecerDesfazer('Você saiu. O que você lançou continua neste aparelho.', null);
   }
 
+  /** O que esta pessoa tem que só existe neste aparelho, em palavras. */
+  function soAquiEmPalavras() {
+    const g = guardaCompleta(), c = g.config, um = function (n, s, p) { return n ? [n + ' ' + (n === 1 ? s : p)] : []; }, q = function (l) { return Array.isArray(l) ? l.length : 0; };
+    const contas = g.contasAqui;
+    return [].concat(
+      um(contas.filter(function (x) { return x.cartao; }).length, 'compra parcelada', 'compras parceladas'),
+      um(contas.filter(function (x) { return !x.cartao; }).length, 'conta programada', 'contas programadas'),
+      um(q(c.carteirasAqui), 'carteira ou cartão', 'carteiras e cartões'),
+      um(q(c.metasLista), 'meta', 'metas'), um(q(c.notas), 'notinha', 'notinhas'),
+      um(g.fila.length + g.soltos.filter(function (op) { return op.t !== 'categorias'; }).length, 'registro que ainda não foi enviado', 'registros que ainda não foram enviados'));
+  }
   window.veroSair = function () {
-    if (!fila.length) return sair();
+    const lista = eu ? soAquiEmPalavras() : [];
+    if (!lista.length) return sair();
+    const junta = lista.length > 1 ? lista.slice(0, -1).join(', ') + ' e ' + lista[lista.length - 1] : lista[0];
     abrirForm('Sair da conta',
-      '<p class="frase" style="margin:14px 0">' + fila.length + (fila.length === 1 ? ' registro ainda não foi enviado e se perde' : ' registros ainda não foram enviados e se perdem') + ' ao sair. Com internet, eles vão sozinhos.</p>',
-      sair, 'Sair mesmo assim');
+      '<p class="frase" style="margin:14px 0">Isto só existe neste aparelho: ' + esc(junta) + '.</p>' +
+      '<p class="frase" style="margin:0 0 14px">Fica guardado aqui, fora da vista de quem entrar depois, e volta quando você entrar de novo neste aparelho. O resto está na sua conta.</p>' +
+      '<button type="button" class="btn fraco apagar" id="c-sair-limpar">Sair e apagar também o que está só aqui</button>',
+      function () { return sair(); }, 'Sair da conta');
+    const b = document.getElementById('c-sair-limpar');
+    if (b.parentNode) b.parentNode.appendChild(b);   // depois do botão principal
+    let certeza = false;
+    b.addEventListener('click', function () {
+      if (certeza) return sair(true);
+      certeza = true;
+      b.textContent = 'Apagar mesmo? Não tem volta';
+    });
   };
 
   window.veroAbrirSenha = function () {
@@ -1102,11 +1474,14 @@
     // Antes, marcar "Só eu vejo" na carteira da Ana passava a dona para quem marcou e a Ana perdia a dela.
     const deOutro = !!(c && c.dono && c.dono !== eu.uid);
     const usos = c ? contarUsos(c.id) : 0;
+    // v106: qualquer um podia marcar "Só eu vejo" na carteira de todos, e ela sumia da vista dos outros com o que tinha dentro
+    const deTodos = !!(c && !c.dono && !c.privada && usos && pessoas.length > 1);
     abrirForm(c ? 'Carteira' : 'Nova carteira',
       '<p class="frase" style="margin:14px 0">' + (c ? 'O nome aparece em "De quem é" e no seletor do topo.'
         : 'Separe o dinheiro como fizer sentido para você: por pessoa ou pelo uso que ele tem.') + '</p>' +
       campoConta('c-nome', 'Nome', 'text', 'maxlength="20" autocomplete="off"') +
-      (minha || deOutro ? '' : campoPrivada(c ? c.privada : false)) +
+      (minha || deOutro || deTodos ? '' : campoPrivada(c ? c.privada : false)) +
+      (deTodos ? '<p class="frase" style="margin:0 0 10px">Esta carteira é da casa e já tem registros, então todos continuam vendo. Para uma só sua, crie outra e marque "Só eu vejo".</p>' : '') +
       (deOutro ? '<p class="frase" style="margin:0 0 10px">Esta é a carteira de outra pessoa da casa: você pode corrigir o nome, mas só ela pode trancar ou apagar.</p>' : '') +
       '<p class="frase" id="conta-erro" role="alert"></p>' +
       (c && !minha && !deOutro ? '<button type="button" class="btn fraco apagar" id="c-apagar-carteira">' +
@@ -1143,7 +1518,7 @@
     }
   };
   function contarUsos(id) {
-    return S.lancamentos.concat(S.contas, S.emprestimos).filter(function (x) { return x.vaga === id; }).length;
+    return S.lancamentos.concat(S.contas, S.emprestimos, S.agenda || []).filter(function (x) { return x.vaga === id; }).length;
   }
   function idNovo() {
     return (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
@@ -1192,14 +1567,17 @@
         if (document.getElementById('c-confirma').value.trim().toUpperCase() !== 'APAGAR') return mostrarErro('Escreva APAGAR para confirmar.');
         const r = await sb.rpc('apagar_minha_conta');
         if (r.error) return mostrarErro(textoDoErro(r.error));
-        await sair();
+        await sair(true, true);
         oferecerDesfazer('Conta apagada', null);
       }, 'Apagar para sempre');
   };
 
   window.veroSincronizar = async function () {
     semRede = false;
-    // A recusa já voltou ao que o banco tem: depois de visto, o aviso não fica para sempre.
+    // Depois de visto, o aviso sai do Início; a lista continua em Configurações até ser resolvida.
+    relerRecusas();
+    naoAceitos.forEach(function (x) { x.visto = true; });
+    gravarNaoAceitos();
     recusados = 0;
     await drenar();
     await puxar();
@@ -1217,7 +1595,7 @@
     return {
       disponivel: !!sb, entrou: !!sessao, ligado: !!(sessao && eu),
       email: sessao && sessao.email, vaga: eu && eu.vaga, nome: eu ? window.veroNomeDaVaga(eu.vaga) : '',
-      codigo: codigo, estado: textoDoEstado(), conversa: conversa.length,
+      codigo: codigo, estado: textoDoEstado(), naoAceitos: naoAceitos.length, conversa: conversa.length,
       pessoas: pessoas, carteiras: carteiras,
       souDono: !!(eu && pessoas.some(function (p) { return p.uid === eu.uid && p.dono; }))
     };
@@ -1225,7 +1603,7 @@
 
   function textoDoEstado() {
     if (eu && !sessao) return 'Sua sessão terminou. Entre de novo para enviar o que está aqui.';
-    if (recusados) return recusados + (recusados === 1 ? ' registro não foi aceito' : ' registros não foram aceitos') + ' pelo servidor e voltou ao que estava.';
+    if (recusados) return recusados + (recusados === 1 ? ' registro não foi aceito' : ' registros não foram aceitos') + ' pelo servidor. Está guardado para você tentar de novo.';
     if (fila.length) return fila.length + (fila.length === 1 ? ' registro espera' : ' registros esperam') + ' internet. Está salvo neste aparelho.';
     if (semRede) return 'Sem internet agora. O que lançar fica salvo aqui.';
     return 'Tudo sincronizado.';

@@ -3984,7 +3984,7 @@ html body #tela :is(.v-verde, .ex-e, .ex-soma.e, .pv-el.e .pv-el-v, .rev-vem-lin
 html body #tela :is(.v2-heroi, .v3-heroi, .bloco.he) :is(.v2-dois, .v3-dois) > :first-child b { color: #35D07F !important; }
 html body #tela .v2-heroi .v2-selo.folga i, html body #tela .v3-heroi .v3-selo.folga i { background: #35D07F !important; }
 /* VERMELHO: pede atenção */
-html body #tela :is(.cal-v.neg, .seu-dia-trio b.neg, .linha.conta-linha.atrasada .sub, .ps-linha.atrasada .ps-quando, .vence-item.atrasada small) { color: var(--perigo) !important; }
+html body #tela :is(.cal-v.neg, .seu-dia-trio b.neg) { color: var(--perigo) !important; }
 html body #tela .v2-heroi .v2-selo.contencao i, html body #tela .v3-heroi .v3-selo.contencao i { background: #FF7A70 !important; }
 /* o gráfico do Painel fala a mesma língua: sobrou verde, faltou vermelho; entrou verde, saiu cinza */
 .pv87 .pv-graf-svg .pg-b, .pv87 .pv-graf-svg .pg-e { fill: rgba(53, 208, 127, 0.5); } .pv87 .pv-graf-svg .pg-b.on, .pv87 .pv-graf-svg .pg-e.on { fill: #35D07F; }
@@ -4223,7 +4223,7 @@ html body #tela#tela#tela .pd .pd-lista { display: grid; flex: 1; }
 html body #tela#tela#tela .pd .pd-lin { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--pd-fio); }
 html body #tela#tela#tela .pd .pd-nome { font-size: 14px; line-height: 1.25; color: var(--pd-t1); overflow-wrap: break-word; }
 html body #tela#tela#tela .pd .pd-nome b { font-weight: 550; } html body #tela#tela#tela .pd .pd-nome small { font-size: 12px; color: var(--pd-t3); white-space: nowrap; }
-html body #tela#tela#tela .pd .pd-nome small.pd-venceu { color: var(--pd-perigo); }
+html body #tela#tela#tela .pd .pd-nome small.pd-venceu { color: inherit; font-weight: 600; }
 html body #tela#tela#tela .pd .pd-mais { display: flex; align-items: center; font-size: 12.5px; color: var(--pd-t2); border-top: 1px solid var(--pd-fio); min-height: 44px; text-decoration: none; }
 html body #tela#tela#tela .pd .pd-vazio { margin: 0; font-size: 14px; line-height: 1.45; color: var(--pd-t2); }
 html body #tela#tela#tela .pd .pd-cats { display: grid; gap: 4px; align-content: space-between; flex: 1; }
@@ -4355,7 +4355,7 @@ html body #tela .m5-cat, html body #tela .m5-lin { display: grid; gap: 0 12px; a
 html body #tela .m5-cat { grid-template-columns: minmax(0, 1fr) auto; align-content: center; } html body #tela .m5-lin { grid-template-columns: 62px minmax(0, 1fr) auto; border-top: 1px solid var(--mf); }
 :is(.m5-cat, .m5-lin) > span:not(.m5-tr) { font-size: 14px; font-weight: 550; line-height: 1.25; overflow-wrap: break-word; min-width: 0; }
 :is(.m5-cat, .m5-lin) > b { font-size: 14px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.m5-lin > small { font-size: 13px; color: var(--m2); white-space: nowrap; } .m5-lin > small.venceu { color: var(--perigo); } .m5-lin > b.v-verde { color: var(--mv); }
+.m5-lin > small { font-size: 13px; color: var(--m2); white-space: nowrap; } .m5-lin > small.venceu { color: var(--m1); font-weight: 600; } .m5-lin > b.v-verde { color: var(--mv); }
 .m5-tr { grid-column: 1 / -1; display: flex; height: 5px; margin-top: 6px; border-radius: 3px; overflow: hidden; background: var(--mt); } .m5-tr i { display: block; background: var(--mb); } .m5-tr i.g { background: var(--mg); }
 :is(.m5-cat, .m5-lin):focus-visible { outline: 2px solid var(--mz); outline-offset: 2px; }
 html body #tela .m5-pe { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--mf); font-size: 13px; line-height: 1.35; color: var(--m2); min-height: 46px; }
@@ -4438,6 +4438,10 @@ html body #tela#tela#tela .i5-cl b { margin: 0; font-size: 16px; line-height: 1.
 /* 28/12: no tema claro só o --m3 era trocado, e o resto ficava com as cores do escuro: letra branca em cartão branco */
 html[data-tema="claro"] :is(.i5-av, .i5-cal) { --m1: #111214; --m2: #4A4B50; --m3: #5F6066; --mf: rgba(17, 18, 20, 0.11); --mt: rgba(17, 18, 20, 0.08); --mv: #0E7A43; --mz: #2745BE; --mzf: #E4EAFB; }
 html[data-tema="claro"] body #tela#tela#tela .i5-av { background: #FFFFFF; }
+html body #tela#tela#tela a.i5-av { text-decoration: none; }
+html body #tela#tela#tela .i5-avs { padding: 3px 0 !important; margin: 0; gap: 0; } html[data-tema="claro"] body #tela#tela#tela .i5-avs { background: #FFFFFF; }
+html body #tela#tela#tela .i5-avs .i5-av { background: transparent; border: 0; border-radius: 0; box-shadow: none; min-height: 52px; padding: 7px 16px; } html body #tela#tela#tela .i5-avs .i5-av + .i5-av { border-top: 1px solid var(--mf); }
+.ajuste.nao-aceito { flex-wrap: wrap; } .ajuste.nao-aceito .ajuste-texto { flex: 1 0 100%; }
 html body #tela#tela#tela .i5-av { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 0; padding: 10px 16px; text-align: left; font-family: inherit; color: var(--m1); cursor: pointer; }
 .i5-av > svg { flex: none; width: 20px; height: 20px; color: var(--mz); } .i5-av-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .i5-av small { font-size: 13px; line-height: 1.35; color: var(--m2); } .i5-av-l { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -4457,3 +4461,11 @@ html:root:not([data-tema="claro"]) body #tela#tela#tela#tela#tela :is(.i5-mes, .
 /* celular estreito: a saudação e a data inteiras, sem encolher o alvo do dedo */
 @media (max-width: 380px) { html body header.topo { gap: 4px !important; } html body header.topo .controles-topo { gap: 0; } html body header.topo #topo-titulo { font-size: 18px; } html body header.topo #topo-mes { font-size: 12.5px; } html body header.topo .seletor-conta { padding: 0 8px; } }
 .i5-cal.cel .k5-v.longo { font-size: 10.5px; letter-spacing: -0.045em; }
+
+/* v106 · a pergunta "é a conta que vence?" no lugar do botão Lançar, onde o dedo já está */
+.folha:focus { outline: none; }
+.lancar-e-conta p { margin: 0; font-size: var(--letra-corpo, 1rem); line-height: 1.4; }
+.lancar-e-conta small { display: block; margin-top: 2px; opacity: .8; }
+#folha-lancar .lancar-e-conta .pergunta-botoes .btn { font-size: var(--letra-corpo, 1rem); padding-left: var(--u2); padding-right: var(--u2); }
+@media (min-width: 900px) { .lancar-e-conta p { line-height: 1.25; } .lancar-e-conta small { margin-top: 0; } #folha-lancar .lancar-e-conta .pergunta-botoes { margin-top: 8px; } #folha-lancar .lancar-e-conta .pergunta-botoes .btn { min-height: 44px; height: 44px; } }
+#lancar-confirmar[hidden] { display: none; } /* a pergunta ocupa o lugar dele */

@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 105;
+const VERSAO = 106;
 let soMemoria = false;
 
 const VAZIO = {
@@ -263,7 +263,13 @@ function daVista(x) {
   const v = contaVista();
   return v === 'todos' || (x.vaga || minhaVaga()) === v;
 }
-function lancamentosVistos() { return S.lancamentos.filter(daVista); }
+function lancamentosVistos() {
+  // v106: a carteira aberta se descobre uma vez, e não de novo a cada lançamento
+  const v = contaVista();
+  if (v === 'todos') return S.lancamentos.slice();
+  const minha = minhaVaga();
+  return S.lancamentos.filter(function (x) { return (x.vaga || minha) === v; });
+}
 /* v82 (L2.1): a entrada programada (salário, vale) e a compra parcelada no cartão moram na mesma lista, mas não
    são conta a pagar: ficam fora daqui, e por isso fora do "Falta pagar", do Sobrou e do limite do dia. */
 function contasVistas() { return S.contas.filter(function (c) { return !ehEntrada(c) && !c.cartao && papelNaVista(c) !== null; }); }
@@ -629,6 +635,7 @@ function mostrarDesfazer(texto, repor) {
   ultimoDesfazer = repor;
   // Sem nada para repor é só um aviso: um "Desfazer" que não faz nada engana.
   document.getElementById('desfazer-btn').hidden = !repor;
+  document.getElementById('desfazer-btn').textContent = 'Desfazer';
   document.getElementById('desfazer-texto').textContent = texto;
   document.getElementById('desfazer').hidden = false;
   clearTimeout(relogioDesfazer);
@@ -1140,6 +1147,7 @@ function desenhar() {
   caberPainel();
   if (r === 'painel') { ligarPainel103(); ligarGraficoPainel(); }   // v87: o balão do gráfico mês a mês
   paginarTudo();
+  olharRevisao();   // v106
   // v80: veio do Início tocando num destino: o Painel abre já nos lançamentos daquela categoria
   // (ou, pelo "Mais N destinos", em "Para onde foi").
   if (rolarPara === 'o-dia') {
@@ -3264,18 +3272,29 @@ function avisosProximos() {
     agendaDoDia(d).forEach(function (a) { x.push({ d: d, o: 0, verbo: eu && a.vaga && a.vaga !== eu ? 'tem' : 'você marcou', t: a.titulo, fim: a.hora ? a.hora.replace(':00', 'h').replace(':', 'h') : '' }); });
     if (k < 2 && feriadoEm(d)) x.push({ d: d, o: 2, verbo: 'é feriado', t: feriadoEm(d), fim: '' }); }
   itensHojeAmanha().forEach(function (i) { if (i.conta) x.push({ d: i.data, o: 1, verbo: 'vence', t: i.texto.replace(/^Vence /, ''), fim: i.valor }); });
+  /* v106: o aviso só olhava de hoje para a frente, e a conta que passou do dia sumia da primeira tela. Vem primeiro, numa linha só. */
+  const passou = contasAtrasadas().map(function (a) { return { t: a.conta.nome, d: a.venc, c: a.centavos }; })
+    .concat(contasDoCiclo().filter(function (c) { return c.venc < hoje(); }).map(function (c) { return { t: c.c.nome, d: c.venc, c: c.centavos }; }));
+  if (passou.length) x.push({ d: '', o: 0, passou: passou, t: passou.length === 1 ? passou[0].t : passou.length + ' contas', fim: dinheiro(passou.reduce(function (s, p) { return s + p.c; }, 0)) });
   return x.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.o - b.o; });
 }
 function fraseDoAviso(i) {
+  if (i.passou) return i.passou.length > 1 ? 'Passaram do dia' : 'Passou do dia, era ' + dataCurta(i.passou[0].d);
   const quem = haContas() ? nomeDaVaga(minhaVaga()) : '', dias = Math.round((dataDe(i.d) - dataDe(hoje())) / 86400000), sem = DIAS_SEMANA[dataDe(i.d).getDay()];
   const quando = dias === 0 ? 'hoje ' : dias === 1 ? 'amanhã ' : sem + ', dia ' + diaDe(i.d) + (i.d.slice(0, 7) === hoje().slice(0, 7) ? '' : ' de ' + MESES[Number(i.d.slice(5, 7)) - 1]) + ', ', s = (quem ? quem + ', ' : '') + quando + i.verbo;
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+/** v106: a conta que passou do dia não pode esconder o compromisso de amanhã. Havendo os dois, são duas linhas no mesmo cartão. */
 function avisoDaAgenda() {
-  const x = avisosProximos(), i = x[0];
-  if (!i) return '';
-  return '<button type="button" class="bloco i5-av" data-acao="dia-abrir" data-ref="' + i.d + '">' + icone(i.o === 1 ? 'recibo' : 'agenda') +
-    '<span class="i5-av-t"><small>' + esc(fraseDoAviso(i)) + '</small><span class="i5-av-l"><b>' + esc(i.t) + '</b>' + (i.fim ? '<em>· ' + esc(i.fim) + '</em>' : '') + '</span></span>' + (x.length > 1 ? '<span class="i5-av-n" aria-label="e mais ' + (x.length - 1) + '">+' + (x.length - 1) + '</span>' : '') + '</button>';
+  const x = avisosProximos(), junta = x.length > 1 && x[0].passou, mostra = x.slice(0, junta ? 2 : 1), resto = x.length - mostra.length;
+  if (!x.length) return '';
+  const linhas = mostra.map(function (i, k) {
+    const cl = (junta ? '' : 'bloco ') + 'i5-av';
+    return (i.passou ? '<a class="' + cl + '" href="#/contas">' : '<button type="button" class="' + cl + '" data-acao="dia-abrir" data-ref="' + i.d + '">') + icone(i.o === 1 || i.passou ? 'recibo' : 'agenda') +
+      '<span class="i5-av-t"><small>' + esc(fraseDoAviso(i)) + '</small><span class="i5-av-l"><b>' + esc(i.t) + '</b>' + (i.fim ? '<em>· ' + esc(i.fim) + '</em>' : '') + '</span></span>' +
+      (resto && k === mostra.length - 1 ? '<span class="i5-av-n" aria-label="e mais ' + resto + '">+' + resto + '</span>' : '') + (i.passou ? '</a>' : '</button>');
+  }).join('');
+  return junta ? '<div class="bloco i5-avs">' + linhas + '</div>' : linhas;
 }
 /** Na célula do celular cabem uns seis algarismos: sem centavos e, de 10 mil para cima, em mil. O valor inteiro abre no toque. */
 function curto105(c) {
@@ -3317,7 +3336,8 @@ function calendario105(n, cel1) {
   for (let i = (vazio + total) % 7; i && i < 7; i++) cel += '<span class="k5-x"></span>';
   const prox = atual && !cel1 ? avisosProximos() : [], nome = MESES[p[1] - 1];
   const sub = selModo && !selDias.length ? (cel1 ? 'Toque nos dias que quer somar.' : 'Clique nos dias que quer somar. Ctrl+clique também marca.')
-    : prox.length ? '<span class="q">' + esc(fraseDoAviso(prox[0])) + ':</span> <b class="t">' + esc(prox[0].t) + '</b>' + (prox[0].fim ? ' <b class="q">· ' + esc(prox[0].fim) + '</b>' : '') + (prox.length > 1 ? ' <i class="q">+' + (prox.length - 1) + '</i>' : '')
+    : prox.length ? '<span class="q">' + esc(fraseDoAviso(prox[0])) + ':</span> <b class="' + (prox[0].passou && prox[0].passou.length > 1 ? 'q' : 't') + '">' + esc(prox[0].t) + '</b>' + (prox[0].fim ? ' <b class="q">· ' + esc(prox[0].fim) + '</b>' : '') +
+      (prox[0].passou && prox[1] ? ' <span class="t">· ' + esc(fraseDoAviso(prox[1])) + ': <b>' + esc(prox[1].t) + '</b></span>' : '') + (prox.length > (prox[0].passou ? 2 : 1) ? ' <i class="q">+' + (prox.length - (prox[0].passou ? 2 : 1)) + '</i>' : '')
     : cel1 ? 'Sobra do dia, em reais. Toque para ver ou marcar.' : 'Em reais, o que sobrou em cada dia';
   return '<section class="bloco i5-cal' + (cel1 ? ' cel' : '') + '" aria-label="Calendário"><div class="i5-cal-cab"><div><h2>' + nome.charAt(0).toUpperCase() + nome.slice(1) + (p[0] !== Number(h.slice(0, 4)) ? ' ' + p[0] : '') + '</h2><p>' + sub + '</p></div>' +
       '<span class="i5-setas">' + (!atual ? '<button type="button" class="i5-b txt" data-acao="cal-mes" data-ref="0">Hoje</button>' : '') +
@@ -4504,9 +4524,9 @@ function telaContas(n) {
   let proxHtml = '';
   if (prox) {
     const dd = diasEntre(h, prox.venc);
-    proxHtml = '<section class="bloco c-prox so-pc"><span class="rotulo">Próxima a vencer</span>' +
+    proxHtml = '<section class="bloco c-prox so-pc"><span class="rotulo">' + (dd < 0 ? 'Passou do dia' : 'Próxima a vencer') + '</span>' +
       '<div class="c-prox-linha"><b>' + esc(prox.c.nome) + '</b><b>' + dinheiro(prox.centavos) + '</b></div>' +
-      '<small>' + (dd < 0 ? 'Venceu há ' + quantosDias(-dd) : dd === 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + quantosDias(dd) + ' · dia ' + Number(prox.venc.slice(8))) + '</small>' +
+      '<small>' + (dd < 0 ? 'Era ' + dataCurta(prox.venc) + ' · há ' + quantosDias(-dd) : dd === 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + quantosDias(dd) + ' · dia ' + Number(prox.venc.slice(8))) + '</small>' +
       '<button class="btn contorno" data-acao="' + acaoDePagar(prox.c, prox.mes) + '" data-ref="' + esc(refDePagar(prox.c, prox.mes)) + '">Paguei ' + esc(prox.c.nome) + '</button></section>';
   }
   // v81 (L1.7): "Falta pagar" é o MESMO número no Início e aqui (n.contasFalta, do calc). O que a pessoa
@@ -4735,7 +4755,7 @@ function blocoAjuste(titulo, html) {
 function ajustesConta(c) {
   if (!c.disponivel) return blocoAjuste('Conta', '<p class="frase">Sem ligação com o servidor agora. Tudo o que lançar fica guardado neste aparelho.</p>');
   if (!c.entrou) {
-    return blocoAjuste('Conta', linhaAjuste('Você está sem conta', 'Os dados ficam só neste aparelho. Com a conta, aparecem em todos os seus aparelhos.', botao('conta', '', 'Entrar')));
+    return blocoAjuste('Conta', linhaAjuste('Você está sem conta', 'Os dados ficam só neste aparelho. Com a conta, os lançamentos e as contas do mês aparecem em todos. Parcelas, metas e ajustes ficam em cada aparelho.', botao('conta', '', 'Entrar')));
   }
   if (!c.ligado) {
     return blocoAjuste('Conta', linhaAjuste('Falta a sua casa', esc(c.email || ''), botao('conta', '', 'Continuar')) +
@@ -4746,6 +4766,7 @@ function ajustesConta(c) {
     linhaAjuste('Seu nome', esc(c.nome), botao('alterar-nome', '', 'Alterar')) +
     linhaAjuste('Senha', 'Não precisa da senha antiga enquanto estiver conectado aqui.', botao('trocar-senha', '', 'Trocar')) +
     linhaAjuste('Sincronização', esc(c.estado), botao('sincronizar', '', 'Sincronizar')) +
+    (c.naoAceitos ? linhaAjuste('Não foram aceitos', c.naoAceitos + (c.naoAceitos === 1 ? ' registro guardado' : ' registros guardados') + ' para você tentar de novo.', botao('recusados', '', 'Ver')) : '') +
     '<button class="btn fraco sair" data-acao="sair">Sair da conta neste aparelho</button>' +
     // Direito do titular (LGPD): apagar está à vista, mas com o peso visual mais baixo.
     '<button class="apagar-conta" data-acao="apagar-conta">Apagar minha conta</button>');
@@ -5145,6 +5166,7 @@ function telaAjustes(n) {
 /** A folga muda o limite na hora: o congelado do dia foi feito com a folga antiga. */
 function definirFolga(p) {
   S.config.folga = Math.min(0.5, Math.max(0, Number(p) / 100));
+  S.config.folgaEscolhida = true;   // v106: 10% escolhido é resposta; 10% de fábrica não é
   Object.keys(S.config).forEach(function (k) { if (k === 'limite' || k.indexOf('limite_') === 0) S.config[k] = null; });
   guardar();
 }
@@ -5424,7 +5446,8 @@ function resumoDaNoite() {
   const deOntem = h < 5 && viraDeMadrugada();
   const base = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (deOntem ? 1 : 0));
   const dia = iso(base), quando = deOntem ? 'Ontem' : 'Hoje';
-  const doDia = lancamentosVistos().filter(function (l) { return l.data === dia; });
+  const vistos = lancamentosVistos(), dias = {}, doDia = vistos.filter(function (l) { return l.data === dia; });
+  vistos.forEach(function (l) { dias[l.data] = 1; });   // v106: antes varria tudo de novo para cada dia da sequência
   if (!doDia.length) return quando + ' ainda não tem lançamento. Se entrou ou saiu alguma coisa, é só me contar aqui.';
   const r = resumoEntre(dia, dia), ficou = r.entradas - r.saidas;
   const curto = function (c) { return dinheiro(c).replace(/,00$/, ''); };
@@ -5433,7 +5456,7 @@ function resumoDaNoite() {
   const outros = [];
   for (let i = 1; i <= 6; i++) {
     const d = iso(new Date(base.getFullYear(), base.getMonth(), base.getDate() - i));
-    if (lancamentosVistos().some(function (l) { return l.data === d; })) {
+    if (dias[d]) {
       const x = resumoEntre(d, d);
       outros.push(x.entradas - x.saidas);
     }
@@ -5441,7 +5464,7 @@ function resumoDaNoite() {
   let seguidos = 1;
   while (seguidos < 60) {
     const d = iso(new Date(base.getFullYear(), base.getMonth(), base.getDate() - seguidos));
-    if (!lancamentosVistos().some(function (l) { return l.data === d; })) break;
+    if (!dias[d]) break;
     seguidos++;
   }
   const media = outros.length ? outros.reduce(function (a, v) { return a + v; }, 0) / outros.length : 0;
@@ -5603,13 +5626,8 @@ function abrirFolha(l) {
   tipoPelaFrase = false; donoAntesDaFrase = '';
   data.max = hoje();
   data.min = '';
-  if (l && l.conta) {
-    // A conta paga pertence ao mês em que foi paga: mudá-la de mês desfazia o pagamento.
-    data.min = mesDe(l.data) + '-01';
-    data.max = [hoje(), mesDe(l.data) + '-' + p2(diasNoMes(mesDe(l.data)))].sort()[0];
-  }
-  // Hoje e Ontem só valem quando cabem no intervalo: na conta paga, só o calendário.
-  dataLivre = !(l && l.conta);
+  // v106: o dia do pagamento pode mudar de mês; corrigir() guarda de que mês é a conta, e ela continua paga.
+  dataLivre = true;
   valorDaFrase = false;
   document.getElementById('campo-frase').hidden = !!l;
   document.getElementById('lancar-frase').value = '';
@@ -5626,6 +5644,7 @@ function abrirFolha(l) {
   pintarValor();
   pintarPerguntaMadrugada();
   document.getElementById('folha-lancar').hidden = false;
+  abriuFolha(document.getElementById('folha-lancar'));
   /* v66 abria JÁ ouvindo (o hábito do dono, que lança por ditado). v81 (L1.4): a folha abre SEM ouvir;
      quem quiser liga "Abrir a folha ouvindo" em Ajustes (desligado de fábrica). Corre dentro do toque
      (o navegador só libera o microfone assim). Sem voz no aparelho, fica calado. */
@@ -5676,6 +5695,7 @@ function pintarValor() {
    dois toques e um olhar para dizer o que quase sempre é "hoje". O <select> e o <input>
    continuam por baixo como a fonte da verdade, e quem lê a folha não mudou. */
 function pintarFichas() {
+  fecharPerguntaConta();
   const sel = document.getElementById('lancar-categoria'), atual = sel.value;
   let lista = tipoFolha === 'saida' ? CAT_SAIDA.concat(S.categorias) : CAT_ENTRADA.slice();
   if (atual && atual !== '__nova' && !lista.includes(atual)) lista = [atual].concat(lista);
@@ -5715,7 +5735,53 @@ function fecharFolhas() {
   document.getElementById('folha-lancar').hidden = true;
   document.getElementById('folha-form').hidden = true;
   emEdicao = null;
+  // v106: quem usa teclado ou leitor de tela volta para onde estava
+  const volta = focoAntes; focoAntes = null;
+  if (volta && volta.isConnected && volta.focus) volta.focus({ preventScroll: true });
 }
+
+/* v106 · Voltar do celular fechava o app (ou mudava de tela) com a folha aberta, e o digitado sumia. Ao abrir, a folha
+   põe uma marca no histórico; Voltar gasta a marca e fecha a folha. Fechou sem salvar com algo escrito: a faixa oferece
+   "Continuar", que reabre como estava (os campos continuam na página; só estavam escondidos). */
+let focoAntes = null, mexeuNaFolha = false, digitosAoAbrir = '', enderecoDaMarca = '';
+function folhaAberta() {
+  return ['folha-lancar', 'folha-form'].map(function (i) { return document.getElementById(i); }).find(function (f) { return f && f.hidden === false; }) || null;
+}
+function temHistorico() { return typeof history !== 'undefined' && !!history.pushState && typeof location !== 'undefined'; }
+function abriuFolha(folha, continuar) {
+  if (!continuar) { mexeuNaFolha = false; digitosAoAbrir = digitos; }
+  if (!focoAntes && document.activeElement && document.activeElement !== document.body && !(document.activeElement.closest && document.activeElement.closest('.folha'))) focoAntes = document.activeElement;
+  if (folha.focus) folha.focus({ preventScroll: true });
+  if (!temHistorico()) return;
+  if (!(history.state && history.state.folha)) { try { history.pushState({ folha: 1 }, '', location.href); } catch (e) { return; } }
+  enderecoDaMarca = location.href;
+}
+function fecharSemSalvar() {
+  const folha = folhaAberta();
+  if (!folha) return fecharFolhas();
+  const lanca = folha.id === 'folha-lancar', edicao = emEdicao;
+  const mexeu = lanca ? (edicao ? mexeuNaFolha || digitos !== digitosAoAbrir
+      : !!(Number(digitos || '0') || document.getElementById('lancar-nota').value.trim()))
+    : mexeuNaFolha && !!document.getElementById('form-ok') && !folha.querySelector('input[type="password"]');
+  fecharPerguntaConta();
+  fecharFolhas();
+  if (!mexeu) return;
+  pilhaDesfazer = [];
+  mostrarDesfazer(lanca ? (edicao ? 'A correção não foi salva' : 'O lançamento não foi salvo') : 'Fechou sem salvar', function () {
+    emEdicao = edicao;
+    folha.hidden = false;
+    abriuFolha(folha, true);
+  });
+  document.getElementById('desfazer-btn').textContent = 'Continuar';
+}
+if (temHistorico() && window.addEventListener) window.addEventListener('popstate', function (ev) {
+  const naMarca = !!(ev.state && ev.state.folha);
+  if (folhaAberta() && !naMarca) { enderecoDaMarca = ''; return fecharSemSalvar(); }
+  // a marca de uma folha que já fechou não pode custar um toque a mais em Voltar
+  const saiuDaMarca = !naMarca && enderecoDaMarca && location.href === enderecoDaMarca;
+  enderecoDaMarca = '';
+  if ((naMarca && !folhaAberta()) || saiuDaMarca) history.back();
+});
 
 /** A categoria que está na folha. Criar uma nova guarda-a para as próximas vezes. */
 function categoriaDaFolha() {
@@ -5830,7 +5896,7 @@ function corrigir(tipo) {
   if (!centavos) return;
   const l = S.lancamentos.find(function (x) { return x.id === emEdicao; });
   // A outra pessoa pode tê-lo apagado enquanto esta folha estava aberta.
-  if (!l) { fecharFolhas(); desenhar(); return; }
+  if (!l) { fecharFolhas(); desenhar(); return oferecerDesfazer('Esse lançamento já foi apagado.', null); }
   const novaData = document.getElementById('lancar-data').value || l.data;
   if (novaData > hoje() && novaData !== l.data) return oferecerDesfazer('Essa data ainda não chegou. Escolha hoje ou um dia que já passou.', null);   // v77
   const antes = JSON.stringify(S);
@@ -5840,6 +5906,7 @@ function corrigir(tipo) {
     data: novaData,
     nota: document.getElementById('lancar-nota').value.trim()
   };
+  if (l.conta && !/^mes:/.test(l.origem || '') && mesDe(novaData) !== mesDe(l.data)) mudancas.origem = 'mes:' + mesDe(l.data);   // v106: sem isto a conta voltava a "por pagar"
   if (!ligado) {
     mudancas.categoria = categoriaDaFolha();
     mudancas.vaga = lerDono('lancar-dono', l.vaga);
@@ -5876,7 +5943,89 @@ function apagarLancamento() {
   oferecerDesfazer(textoDoApagado, reporDe(antes));
 }
 
-function lancar(tipo) {
+/* v106: "aluguel 500" escrito em Lançar saía como gasto solto e o Aluguel continuava por pagar: contava duas vezes.
+   Agora, se o nome bate com uma conta por pagar, a folha pergunta. Quem decide é a pessoa; o app nunca liga sozinho. */
+const PALAVRA_VAZIA = 'conta contas fatura boleto parcela pagamento paguei pago pagar de da do das dos em no na pra para com por mes fixa um uma'.split(' ');
+function palavrasDaConta(t) {
+  const todas = semAcentoMin(t).split(/[^a-z0-9]+/).filter(Boolean), cheias = todas.filter(function (p) { return p.length > 1 && !PALAVRA_VAZIA.includes(p); });
+  return cheias.length ? cheias : todas;
+}
+function contaDoLancamento(nota, centavos, dia, vaga) {
+  const n = palavrasDaConta(nota), negadas = S.config.naoEConta || [];
+  if (!n.length) return null;
+  let melhor = null;
+  // paga antes da hora: em 30/12, "aluguel 900" pode ser o que vence em 5/1. Vem por último: a conta deste mês tem a vez.
+  const fim = cicloDe(hoje()).ate, vem = [mesDe(fim), mesSeguinte(mesDe(fim))].reduce(function (a, m) {
+    return a.concat(contasPorPagar(m).map(function (c) { return { c: c, mes: m, venc: vencimentoEm(c, m) }; }));
+  }, []).filter(function (x) { return x.venc > fim && diasEntre(hoje(), x.venc) <= 10; });
+  contasAtrasadas().map(function (x) { return { c: x.conta, mes: x.mes, venc: x.venc }; }).concat(contasDoCiclo(), vem).forEach(function (x) {
+    const c = x.c, quem = vaga || minhaVaga();
+    const minha = (c.vaga || minhaVaga()) === quem, outra = !minha && eDividida(c) && vagaDoOutro(c) === quem;
+    if (minha ? donoPagou(c, x.mes) : !outra || outroJaPagou(c, x.mes)) return;
+    const valor = outra ? parteDoOutro(c) : centavosDe(c);
+    if (diasEntre(dia, x.venc) > 31) return;   // pago com mais de um mês de antecedência: é outra coisa
+    const k = palavrasDaConta(c.nome), dentro = k.every(function (p) { return n.includes(p); }), contem = n.every(function (p) { return k.includes(p); });
+    const perto = centavos >= valor / 2 && centavos <= valor * 2;
+    // O "Não" de uma compra de 12 não cala a de 800. Se a do mês que vem já está perto de vencer, o mesmo "Não" vale para as duas até virar o mês.
+    const fimChave = '|' + n.join(' ') + (perto ? '|perto' : ''), antecipada = c.id + '|antes ' + mesDe(hoje()) + fimChave;
+    const doOutroMes = function (y) { return y.c.id === c.id && y.mes > mesDe(hoje()); };
+    const chave = vem.includes(x) && doOutroMes(x) ? antecipada : c.id + '|' + x.mes + fimChave;
+    if (negadas.includes(chave)) return;
+    // o mesmo nome pergunta sempre; nome só parecido ("mercado" e "Mercado Livre") só com valor perto do da conta
+    const nota1 = dentro && contem ? 3 : perto && dentro ? 2 : perto && contem ? 1 : 0;
+    if (nota1 && (!melhor || nota1 > melhor.nota1)) melhor = { c: c, mes: x.mes, venc: x.venc, chave: chave, antecipada: vem.some(doOutroMes) ? antecipada : null, nota1: nota1, valor: valor, outra: outra };
+  });
+  return melhor;
+}
+let contaPerguntada = null;
+function perguntarSeEConta(x) {
+  const caixa = document.getElementById('lancar-e-conta'), ok = document.getElementById('lancar-confirmar');
+  if (!caixa) return false;
+  contaPerguntada = { id: x.c.id, mes: x.mes, chave: x.chave, antecipada: x.antecipada, em: Date.now(), outra: x.outra };
+  const quando = x.venc < hoje() ? 'que venceu dia ' + porExtensoData(x.venc) : x.venc === hoje() ? 'que vence hoje' : 'que vence dia ' + porExtensoData(x.venc);
+  caixa.innerHTML = '<p>É ' + (x.outra ? 'a sua parte da conta' : 'a conta') + ' <b>' + esc(x.c.nome) + '</b> de ' + dinheiro(x.valor) + ', ' + quando + '?' +
+    '<small>Se for, ela fica paga e o valor não conta duas vezes.</small></p>' +
+    '<div class="pergunta-botoes"><button type="button" class="btn primario" data-acao="e-conta" data-ref="sim">Sim, é a conta</button>' +
+    '<button type="button" class="btn contorno" data-acao="e-conta" data-ref="nao">Não, é outro gasto</button></div>';
+  caixa.hidden = false; ok.hidden = true;
+  return true;
+}
+/** Mudou o valor, o nome ou o dia: a pergunta já não é sobre o que está escrito. */
+function fecharPerguntaConta() {
+  if (!contaPerguntada) return;
+  contaPerguntada = null;
+  document.getElementById('lancar-e-conta').hidden = true;
+  document.getElementById('lancar-confirmar').hidden = false;
+}
+function responderEConta(sim) {
+  const p = contaPerguntada;
+  if (!p || Date.now() - p.em < 350) return;   // o segundo toque de um toque duplo em Lançar não responde pela pessoa
+  if (!sim) {
+    S.config.naoEConta = (S.config.naoEConta || []).concat(p.antecipada && p.antecipada !== p.chave ? [p.chave, p.antecipada] : [p.chave]).slice(-120);
+    fecharPerguntaConta();
+    return lancar('saida', true);
+  }
+  const c = S.contas.find(function (x) { return x.id === p.id; }), mes = p.mes, centavos = Number(digitos || '0'), dia = document.getElementById('lancar-data').value || hoje();
+  fecharPerguntaConta();
+  if (!c) return oferecerDesfazer('Essa conta foi apagada.', null);
+  if (p.outra ? outroJaPagou(c, mes) : donoPagou(c, mes)) return oferecerDesfazer('Essa conta já estava paga.', null);
+  // dividida: a folha do Paguei pergunta também pela parte da outra pessoa
+  if (p.outra) { fecharFolhas(); return pagarParteDoOutro(c, mes, true, { centavos: centavos, dia: dia, escrito: true }); }
+  if (eDividida(c)) { fecharFolhas(); return pagarConta(c.id + '|' + mes, { centavos: centavos, dia: dia, escrito: true }); }
+  const l = lancarPagamento(c, mes, centavos, dia);
+  aplicarOnde(l);
+  lancouAgora = l.id; S.config.dicaVista = true;
+  guardar(); fecharFolhas();
+  pnDesloca = 0; pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PASSO; buscaTexto = '';
+  desenhar();
+  oferecerDesfazer(c.nome + ' pago' + (dia === hoje() ? '' : ' em ' + porExtensoData(dia)) + ': ' + dinheiro(centavos), function () {
+    marcarPago(c.id, mes, null);
+    S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
+    guardar(); desenhar();
+  });
+}
+
+function lancar(tipo, semPerguntar) {
   if (emEdicao) return corrigir(tipo);
   const centavos = Number(digitos || '0');
   if (!centavos) return;
@@ -5884,6 +6033,10 @@ function lancar(tipo) {
   // v77: data futura virava hoje sem avisar
   if (/^\d{4}-\d{2}-\d{2}$/.test(escolhida) && escolhida > hoje()) return oferecerDesfazer('Essa data ainda não chegou. Escolha hoje ou um dia que já passou.', null);
   const quando = /^\d{4}-\d{2}-\d{2}$/.test(escolhida) ? escolhida : hoje();
+  if (tipo === 'saida' && semPerguntar !== true && !(parcelasFolha > 1)) {
+    const x = contaDoLancamento(document.getElementById('lancar-nota').value, centavos, quando, lerDono('lancar-dono'));
+    if (x && perguntarSeEConta(x)) return;
+  }
   const l = {
     id: id(), tipo: tipo, centavos: centavos, data: quando,
     nota: document.getElementById('lancar-nota').value.trim(),
@@ -5928,6 +6081,7 @@ function abrirForm(titulo, html, aoGuardar, rotulo) {
       '<button class="btn primario" style="flex:1" id="form-ok">' + (rotulo || 'Salvar') + '</button></div>'
     : '');
   document.getElementById('folha-form').hidden = false;
+  abriuFolha(document.getElementById('folha-form'));
   if (aoGuardar) document.getElementById('form-ok').addEventListener('click', function () { aoGuardar(); });
 }
 
@@ -6107,7 +6261,31 @@ function aplicarDivisao(c, d) {
   else if (c.total) { c.total = d.centavos; c.com = ''; c.outroPagou = []; }
 }
 
-function marcarOutroPagou(ref) {
+/* v106: a parte de quem divide também pesa no mês em que o dinheiro saiu. Na vista dessa pessoa, "Paguei" pergunta valor e
+   dia, como na conta de um só. Marcado pelo dono, só pergunta o dia quando a conta é de mês passado. */
+function pagarParteDoOutro(c, mes, dela, pronto) {
+  const quem = nomeOutro(c);
+  abrirForm(dela ? 'Paguei ' + c.nome + (mes === mesDe(hoje()) ? '' : ' de ' + nomeDoMes(mes)) : quem + ' pagou ' + c.nome + ' de ' + nomeDoMes(mes),
+    (dela ? campoValor('o-valor', 'Quanto saiu do seu bolso') +
+      '<p class="frase">Deixe como está se foi ' + dinheiro(parteDoOutro(c)) + '. É a sua parte: a conta inteira é ' + dinheiro(c.total) + '.</p>' : '') +
+    campoDiaPago('o-dia', dela ? 'Quando você pagou' : 'Quando foi pago'),
+    function () {
+      const atual = S.contas.find(function (x) { return x.id === c.id; });
+      if (!atual) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa conta foi apagada.', null); }
+      const centavos = (dela && lerValor('o-valor')) || parteDoOutro(atual);
+      if (dela && centavos >= atual.total) return oferecerDesfazer('Esse é o valor da conta inteira. Deixe só a sua parte.', null);
+      const dia = lerDiaPago('o-dia');
+      if (!dia) return;
+      fecharFolhas();
+      marcarOutroPagou(c.id + '|' + mes, { centavos: centavos, dia: dia });
+    });
+  if (dela) document.getElementById('o-valor').value = ((pronto ? pronto.centavos : parteDoOutro(c)) / 100).toFixed(2).replace('.', ',');
+  if (pronto && document.getElementById('o-dia')) document.getElementById('o-dia').value = pronto.dia;
+  if (pronto && pronto.escrito) mexeuNaFolha = true;
+  acompanharDiaPago('o-dia', 'saiu');
+}
+
+function marcarOutroPagou(ref, pago) {
   const p = String(ref).split('|'), c = S.contas.find(function (x) { return x.id === p[0]; });
   if (!c || !p[1]) return;
   const mes = p[1], ja = (c.outroPagou || []).includes(mes);
@@ -6115,7 +6293,9 @@ function marcarOutroPagou(ref) {
      logo marcar "pagou" sem lançamento fazia R$ 500 aparecerem do nada no Sobrou. Quando o
      outro tem carteira na casa, a marca leva junto a SAÍDA na carteira dele, ligada à conta;
      desmarcar tira as duas. Sem carteira, continua só registro, como na v35. */
-  const vagaB = vagaDoOutro(c), dela = papelNaVista(c) === 'outro';
+  const vagaB = vagaDoOutro(c), dela = papelNaVista(c) === 'outro' || (!!vagaB && vagaB === minhaVaga());
+  if (pago && ja) { desenhar(); return oferecerDesfazer('Essa parte já estava paga.', null); }   // a sincronização marcou com a folha aberta: tocar não pode desmarcar
+  if (!ja && !pago && vagaB && (dela || mes < mesDe(hoje()))) return pagarParteDoOutro(c, mes, dela);
   const texto = ja ? (dela ? 'Sua parte de ' + nomeDoMes(mes) + ' voltou a por pagar' : 'Desmarcado')
     : (dela ? 'Sua parte de ' + nomeDoMes(mes) + ': paga' : nomeOutro(c) + ' pagou a parte de ' + nomeDoMes(mes));
   comDesfazer(texto, function () {
@@ -6125,8 +6305,8 @@ function marcarOutroPagou(ref) {
     if (vagaB && ja) {
       S.lancamentos = S.lancamentos.filter(function (l) { return !(l.conta === c.id && l.vaga === vagaB && mesDoPagamento(l) === mes); });
     } else if (vagaB) {
-      const l = { id: id(), tipo: 'saida', centavos: parteDoOutro(c), data: hoje(), nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: vagaB };
-      if (mes !== mesDe(hoje())) l.origem = 'mes:' + mes;
+      const l = { id: id(), tipo: 'saida', centavos: pago ? pago.centavos : parteDoOutro(c), data: pago ? pago.dia : hoje(), nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: vagaB };
+      if (mes !== mesDe(l.data)) l.origem = 'mes:' + mes;
       S.lancamentos.push(l);
     }
     guardar();
@@ -6322,8 +6502,42 @@ function marcarPago(ref, mes, pago) {
   if (pago) c.pagos[mes] = pago; else delete c.pagos[mes];
 }
 
-/** A ref traz o mês quando a conta é de um mês passado: "id|2026-10". */
-function pagarConta(alvo) {
+/* v106 (regra dele, 28/12): o dinheiro pesa no mês em que SAIU. A conta de novembro paga dia 30/11 e marcada só em
+   dezembro conta em novembro. O lançamento leva o dia do pagamento; a que mês a conta pertence fica na `origem`,
+   só quando os dois meses são diferentes (é o que mesDoPagamento já lê, aqui e na sincronização). */
+function lancarPagamento(c, mes, centavos, dia) {
+  const l = { id: id(), tipo: 'saida', centavos: centavos, data: dia, nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: c.vaga };
+  if (mes !== mesDe(dia)) l.origem = 'mes:' + mes;
+  S.lancamentos.push(l);
+  marcarPago(c.id, mes, { data: dia, centavos: centavos, lanc: l.id });
+  return l;
+}
+function campoDiaPago(nome, rotulo) {
+  return campoData(nome, rotulo, dataPadraoNova()).replace('<input ', '<input max="' + hoje() + '" ') +
+    '<p class="frase" id="' + nome + '-frase" role="status" hidden></p>';
+}
+/** Num mês que não é o de hoje, a folha diz em que mês o valor vai aparecer. */
+function acompanharDiaPago(nome, verbo) {
+  const campo = document.getElementById(nome), frase = document.getElementById(nome + '-frase');
+  if (!campo || !frase || !campo.addEventListener) return;
+  const ver = function () {
+    const v = campo.value, outro = /^\d{4}-\d{2}-\d{2}$/.test(v) && v <= hoje() && mesDe(v) !== mesDe(hoje());
+    frase.hidden = !outro;
+    frase.textContent = outro ? 'Vai contar em ' + nomeDoMes(mesDe(v)) + ', o mês em que o dinheiro ' + verbo + '.' : '';
+  };
+  campo.addEventListener('input', ver); campo.addEventListener('change', ver); ver();
+}
+/** O dia da folha. Vazio vale hoje; dia que não chegou ou de anos atrás (ano pela metade) avisa e devolve ''. */
+function lerDiaPago(nome) {
+  const campo = document.getElementById(nome), v = campo ? campo.value : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return hoje();
+  if (v > hoje()) { oferecerDesfazer('Essa data ainda não chegou. Escolha hoje ou um dia que já passou.', null); return ''; }
+  if (v < somaDias(hoje(), -730)) { oferecerDesfazer('Confira o ano dessa data.', null); return ''; }
+  return v;
+}
+
+/** A ref traz o mês quando a conta é de um mês passado: "id|2026-10". `pronto` traz valor e dia já escritos na folha de lançar. */
+function pagarConta(alvo, pronto) {
   const ref = alvo.split('|')[0], mesAtrasado = alvo.split('|')[1] || null;
   const c = S.contas.find(function (x) { return x.id === ref; });
   if (!c) return;
@@ -6335,10 +6549,12 @@ function pagarConta(alvo) {
   const mesP = mesAtrasado || mesDe(hoje());
   const perguntaParte = eDividida(c) && papelNaVista(c) !== 'outro' && !outroJaPagou(c, mesP);
   const vagaB = perguntaParte ? vagaDoOutro(c) : null;
+  if (!pronto && c.debito && vencimentoEm(c, mesP) < hoje()) pronto = { centavos: centavosDe(c), dia: vencimentoEm(c, mesP) };
   abrirForm('Paguei ' + c.nome + (mesAtrasado ? ' de ' + nomeDoMes(mesAtrasado) : ''),
     campoValor('p-valor', eDividida(c) ? 'Quanto saiu do seu bolso' : 'Quanto saiu') +
     '<p class="frase">Deixe como está se foi ' + dinheiro(centavosDe(c)) + '.' +
       (eDividida(c) ? ' É a sua parte: a conta inteira é ' + dinheiro(c.total) + '.' : '') + '</p>' +
+    campoDiaPago('p-dia', 'Quando você pagou') +
     (perguntaParte
       ? '<label class="campo-marcar"><input type="checkbox" id="p-parte-outro" checked>' +
         '<span>A parte de ' + esc(nomeOutro(c)) + ' (' + dinheiro(parteDoOutro(c)) + ') também foi paga' +
@@ -6356,24 +6572,20 @@ function pagarConta(alvo) {
       const comParte = !!(caixa && caixa.checked) && eDividida(c) && !outroJaPagou(c, mes);
       // v77: a conta inteira mais a parte da outra pessoa contava a parte dela duas vezes
       if (comParte && centavos >= c.total) return oferecerDesfazer('Esse é o valor da conta inteira. Deixe só a sua parte ou desmarque a outra.', null);
-      const l = {
-        id: id(), tipo: 'saida', centavos: centavos, data: hoje(),
-        nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: c.vaga
-      };
-      if (mesAtrasado) l.origem = 'mes:' + mesAtrasado;
-      S.lancamentos.push(l);
-      marcarPago(ref, mes, { data: hoje(), centavos: centavos, lanc: l.id });
+      const dia = lerDiaPago('p-dia');
+      if (!dia) return;
+      const l = lancarPagamento(c, mes, centavos, dia);
       let lB = null;
       if (comParte) {
         c.outroPagou = (c.outroPagou || []).filter(function (m) { return m !== mes; }).concat([mes]).sort();
         if (vagaB) {
-          lB = { id: id(), tipo: 'saida', centavos: parteDoOutro(c), data: hoje(), nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: vagaB };
-          if (mesAtrasado) lB.origem = 'mes:' + mesAtrasado;
+          lB = { id: id(), tipo: 'saida', centavos: parteDoOutro(c), data: dia, nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: vagaB };
+          if (mes !== mesDe(dia)) lB.origem = 'mes:' + mes;
           S.lancamentos.push(lB);
         }
       }
       guardar(); fecharFolhas(); desenhar();
-      oferecerDesfazer(c.nome + (comParte ? ' pago, com a parte de ' + nomeOutro(c) : ' pago'), function () {
+      oferecerDesfazer(c.nome + ' pago' + (dia === hoje() ? '' : ' em ' + porExtensoData(dia)) + (comParte ? ', com a parte de ' + nomeOutro(c) : ''), function () {
         marcarPago(ref, mes, null);
         S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id && !(lB && x.id === lB.id); });
         const atual = S.contas.find(function (x) { return x.id === ref; });
@@ -6382,7 +6594,10 @@ function pagarConta(alvo) {
       });
     });
   // o campo abre com o valor habitual, para "Paguei" ser mesmo um toque
-  document.getElementById('p-valor').value = (centavosDe(c) / 100).toFixed(2).replace('.', ',');
+  document.getElementById('p-valor').value = ((pronto ? pronto.centavos : centavosDe(c)) / 100).toFixed(2).replace('.', ',');
+  if (pronto && document.getElementById('p-dia')) document.getElementById('p-dia').value = pronto.dia;
+  if (pronto && pronto.escrito) mexeuNaFolha = true;   // veio escrito da folha de lançar: Voltar oferece "Continuar"
+  acompanharDiaPago('p-dia', 'saiu');
 }
 
 /** Já foi resolvida fora do app, ou não era devida: some sem mexer no dinheiro. */
@@ -6498,10 +6713,35 @@ function guardarCopia() {
 
 /** Restaurar só acrescenta o que falta, pelo id: nunca apaga nem troca o que está aqui.
     O que não parecer um registro válido fica de fora em vez de chegar ao banco. */
-let restauro = { fora: 0, diferentes: 0 };
+let restauro = { fora: 0, diferentes: 0, ajustes: 0 };
+/* v106: o jeito de receber, a reserva e a folga vinham na cópia e eram deixados de fora: o "pode gastar" mudava calado. */
+const AJUSTES_DA_COPIA = ['recebe', 'ciclo', 'reserva', 'folga', 'modo', 'madrugada', 'custoTrabalho'];
+function ajustesDaCopia(c) {
+  const ehObj = function (x) { return !!x && typeof x === 'object' && !Array.isArray(x); }, entre = function (n, a, b) { return Number.isInteger(n) && n >= a && n <= b; };
+  const cicloVale = function (x) {
+    return ehObj(x) && typeof x.ligado === 'boolean' && (x.tipo === undefined || ['quinto-util', 'dia', 'ultimo-util', 'quinzenal', 'semanal'].indexOf(x.tipo) >= 0) &&
+      (x.tipo !== 'dia' || entre(x.dia, 1, 31)) && (x.tipo !== 'semanal' || entre(x.semana, 0, 6)) &&
+      (x.tipo !== 'quinzenal' || (Array.isArray(x.dias) && x.dias.length === 2 && x.dias.every(function (n) { return entre(n, 1, 31); }))) &&
+      (x.corrigido === undefined || (ehObj(x.corrigido) && Object.keys(x.corrigido).every(function (m) { return /^\d{4}-\d{2}$/.test(m) && /^\d{4}-\d{2}-\d{2}$/.test(x.corrigido[m]); }))) &&
+      (x.diaContas === undefined || entre(x.diaContas, 1, 31));
+  };
+  const s = S.config;
+  let n = 0;
+  // o jeito de receber e o ciclo são uma resposta só: vêm juntos ou não vêm
+  if (s.recebe === undefined && s.ciclo === undefined && (c.ciclo === undefined || cicloVale(c.ciclo)) && (c.recebe === undefined || ['dia', 'semana', 'quinzena', 'mes', 'varia'].indexOf(c.recebe) >= 0) && (c.recebe !== undefined || c.ciclo !== undefined)) {
+    if (c.recebe !== undefined) s.recebe = c.recebe;
+    if (c.ciclo !== undefined) s.ciclo = c.ciclo;
+    n++;
+  }
+  if (s.reserva === undefined && entre(c.reserva, 1, 20)) { s.reserva = c.reserva; n++; }
+  if (s.folga === VAZIO.config.folga && !s.folgaEscolhida && typeof c.folga === 'number' && c.folga >= 0 && c.folga <= 0.5 && c.folga !== s.folga) { s.folga = c.folga; n++; }
+  if (s.modo === undefined && MODOS[c.modo]) { s.modo = c.modo; n++; }
+  ['madrugada', 'custoTrabalho'].forEach(function (k) { if (s[k] === undefined && (c[k] === 'sim' || c[k] === 'nao')) { s[k] = c[k]; n++; } });
+  return n;
+}
 function juntarCopia(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.lancamentos)) return null;
-  restauro = { fora: 0, diferentes: 0 };
+  restauro = { fora: 0, diferentes: 0, ajustes: 0 };
   const ehData = function (x) { return typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && iso(dataDe(x)) === x; };
   const inteiro = function (n) { return Number.isInteger(n) && n > 0 && n < 100000000; };
   const texto = function (x) { return x === undefined || x === null || typeof x === 'string'; };
@@ -6564,6 +6804,8 @@ function juntarCopia(d) {
   const escolhas = objeto(daqui.notaEscolhas) ? daqui.notaEscolhas : {}, vindas = {};
   Object.keys(escolhas).forEach(function (k) { if (escolhas[k] === 'basico' || escolhas[k] === 'gosto') vindas[k] = escolhas[k]; });
   if (Object.keys(vindas).length) S.config.notaEscolhas = Object.assign(vindas, S.config.notaEscolhas);
+  restauro.ajustes = ajustesDaCopia(daqui);
+  if (restauro.ajustes) zerarLimites();   // o ciclo mudou: o limite de hoje se refaz
   return n;
 }
 
@@ -6580,12 +6822,13 @@ function restaurarCopia() {
       try { n = juntarCopia(JSON.parse(texto)); } catch (e) { n = null; }
       if (n === null) return oferecerDesfazer('Esse arquivo não é uma cópia do Vero. Use o .json.', null);
       guardar(); desenhar();
-      const volta = n ? reporDe(antes) : null, cfg = JSON.parse(antes).config || {};
+      const volta = n || restauro.ajustes ? reporDe(antes) : null, cfg = JSON.parse(antes).config || {};
       // v77: "já estava aqui" só quando está mesmo igual
-      const extra = (restauro.diferentes ? '. ' + restauro.diferentes + (restauro.diferentes === 1 ? ' está diferente: ficou o daqui' : ' estão diferentes: ficaram os daqui') : '') +
+      const extra = (restauro.ajustes ? '. Voltaram também os seus ajustes de dinheiro' : '') + (restauro.diferentes ? '. ' + restauro.diferentes + (restauro.diferentes === 1 ? ' está diferente: ficou o daqui' : ' estão diferentes: ficaram os daqui') : '') +
         (restauro.fora ? '. ' + restauro.fora + (restauro.fora === 1 ? ' não deu para ler' : ' não deram para ler') : '');
       oferecerDesfazer((n ? n + (n === 1 ? ' registro restaurado' : ' registros restaurados') : extra ? 'Nenhum registro novo' : 'Tudo dessa cópia já estava aqui') + extra, volta && function () {
-        ['carteirasAqui', 'transferencias', 'notas', 'metasLista', 'cartoesApagados', 'notaEscolhas'].forEach(function (t) { if (cfg[t] === undefined) delete S.config[t]; else S.config[t] = cfg[t]; });
+        ['carteirasAqui', 'transferencias', 'notas', 'metasLista', 'cartoesApagados', 'notaEscolhas'].concat(AJUSTES_DA_COPIA).forEach(function (t) { if (cfg[t] === undefined) delete S.config[t]; else S.config[t] = cfg[t]; });
+        if (restauro.ajustes) zerarLimites();
         volta();
       });
     });
@@ -6787,24 +7030,27 @@ function receberEntrada(alvo) {
   const chave = p[1];
   abrirForm('Recebi ' + c0.nome,
     campoValor('r-valor', 'Quanto entrou') +
-    '<p class="frase">Deixe como está se foi ' + dinheiro(centavosDe(c0)) + '. Só agora ele entra no que sobrou.</p>',
+    '<p class="frase">Deixe como está se foi ' + dinheiro(centavosDe(c0)) + '. Só agora ele entra no que sobrou.</p>' +
+    campoDiaPago('r-dia', 'Quando entrou'),
     function () {
       const c = S.contas.find(function (x) { return x.id === p[0]; });
       if (!c) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa entrada foi apagada.', null); }
       if (c.pagos && c.pagos[chave]) { fecharFolhas(); desenhar(); return oferecerDesfazer('Essa entrada já estava marcada.', null); }
-      const centavos = lerValor('r-valor') || centavosDe(c);
-      const l = { id: id(), tipo: 'entrada', centavos: centavos, data: hoje(), nota: c.nome, categoria: c.categoria || '',
+      const centavos = lerValor('r-valor') || centavosDe(c), dia = lerDiaPago('r-dia');
+      if (!dia) return;
+      const l = { id: id(), tipo: 'entrada', centavos: centavos, data: dia, nota: c.nome, categoria: c.categoria || '',
         conta: c.id, emprestimo: null, origem: 'mes:' + chave, em: Date.now(), vaga: c.vaga };
       S.lancamentos.push(l);
-      marcarPago(c.id, chave, { data: hoje(), centavos: centavos, lanc: l.id });
+      marcarPago(c.id, chave, { data: dia, centavos: centavos, lanc: l.id });
       guardar(); fecharFolhas(); desenhar();
-      oferecerDesfazer('Entrou ' + dinheiro(centavos), function () {
+      oferecerDesfazer('Entrou ' + dinheiro(centavos) + (dia === hoje() ? '' : ' em ' + porExtensoData(dia)), function () {
         marcarPago(c.id, chave, null);
         S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
         guardar(); desenhar();
       });
     }, 'Recebi');
   document.getElementById('r-valor').value = (centavosDe(c0) / 100).toFixed(2).replace('.', ',');
+  acompanharDiaPago('r-dia', 'entrou');
 }
 
 /** Débito automático: o "Paguei" de um toque, com o valor esperado, e Desfazer. */
@@ -6815,13 +7061,11 @@ function pagarDebito(alvo) {
   if (eDividida(c)) return pagarConta(alvo);
   const mes = mesAtrasado || mesDe(hoje());
   if (donoPagou(c, mes)) return oferecerDesfazer('Essa conta já estava paga.', null);
-  const centavos = centavosDe(c);
-  const l = { id: id(), tipo: 'saida', centavos: centavos, data: hoje(), nota: c.nome, conta: c.id, emprestimo: null, em: Date.now(), vaga: c.vaga };
-  if (mesAtrasado) l.origem = 'mes:' + mesAtrasado;
-  S.lancamentos.push(l);
-  marcarPago(ref, mes, { data: hoje(), centavos: centavos, lanc: l.id });
+  const centavos = centavosDe(c), venc = vencimentoEm(c, mes);
+  // v106: no débito automático o dinheiro saiu no vencimento, não no dia em que a pessoa tocou
+  const dia = venc < hoje() ? venc : hoje(), l = lancarPagamento(c, mes, centavos, dia);
   guardar(); desenhar();
-  oferecerDesfazer(c.nome + ' pago no débito automático (' + dinheiro(centavos) + ')', function () {
+  oferecerDesfazer(c.nome + ' pago no débito automático' + (dia === hoje() ? '' : ' em ' + porExtensoData(dia)) + ' (' + dinheiro(centavos) + ')', function () {
     marcarPago(ref, mes, null);
     S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
     guardar(); desenhar();
@@ -7306,12 +7550,14 @@ function numerosDaRevisao(rv) {
   const r = resumoEntre(rv.P.de, rv.P.ate), ag = paraOndeEntre(rv.P.de, rv.P.ate), an = paraOndeEntre(rv.antes.de, rv.antes.ate);
   const antes = {};
   an.lista.forEach(function (c) { antes[c.nome.toLowerCase()] = c.centavos; });
+  // v106: a regra do Painel. Sem o período anterior inteiro registrado, tudo parecia ter "subido"
+  const compara = rv.antes.de >= primeiroDia();
   let subiu = null;
-  ag.lista.forEach(function (c) {
+  if (compara) ag.lista.forEach(function (c) {
     const d = c.centavos - (antes[c.nome.toLowerCase()] || 0);
     if (d > 0 && (!subiu || d > subiu.dif)) subiu = { nome: c.nome, dif: d, agora: c.centavos, antes: antes[c.nome.toLowerCase()] || 0 };
   });
-  return { entrou: r.entradas, saiu: r.saidas, sobrou: r.resultado, subiu: subiu, saiuCategorias: ag.total };
+  return { entrou: r.entradas, saiu: r.saidas, sobrou: r.resultado, subiu: subiu, compara: compara, saiuCategorias: ag.total };
 }
 function oQueVem(ate) {
   const h = hoje(), itens = [];
@@ -7325,17 +7571,35 @@ function oQueVem(ate) {
   aReceberProgramado().forEach(function (x) { if (x.data >= h && x.data <= ate) itens.push({ data: x.data, texto: x.c.nome, centavos: x.centavos, sinal: '+' }); });
   return itens.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
 }
+/* v106: o cartão fica lá embaixo no celular e contava como visto só por ter sido desenhado: sumia no dia seguinte sem ninguém ter lido.
+   Agora conta quando um terço dele aparece na tela. "Fechar" continua fechando de vez. */
+var olhoRevisao = null;
+function marcarRevisaoVista(chave) {
+  const vista = S.config.revisaoVista || (S.config.revisaoVista = {});
+  if (!vista[chave]) { vista[chave] = hoje(); guardar(); }
+}
+function olharRevisao() {
+  if (olhoRevisao) { olhoRevisao.disconnect(); olhoRevisao = null; }
+  if (typeof IntersectionObserver === 'undefined') return;
+  const c = document.querySelector('#tela .revisao[data-chave]');
+  if (!c || (S.config.revisaoVista || {})[c.dataset.chave]) return;
+  olhoRevisao = new IntersectionObserver(function (vs) {
+    if (!vs.some(function (v) { return v.isIntersecting; })) return;
+    olhoRevisao.disconnect(); olhoRevisao = null;
+    marcarRevisaoVista(c.dataset.chave);
+  }, { threshold: 0.34 });
+  olhoRevisao.observe(c);
+}
 function cartaoRevisao() {
   const rv = revisaoDevida();
   if (!rv) return '';
-  const vista = S.config.revisaoVista || (S.config.revisaoVista = {});
-  if (!vista[rv.chave]) { vista[rv.chave] = hoje(); guardar(); }
+  if (typeof IntersectionObserver === 'undefined') marcarRevisaoVista(rv.chave);   // sem como saber se apareceu: vale o desenho, como antes
   const x = numerosDaRevisao(rv), mes = rv.tipo === 'mes';
   // "em relação a outubro" e "em relação à semana anterior" (antes saía "a a semana")
   const nomeAntes = mes ? 'a ' + MESES[Number(rv.antes.de.slice(5, 7)) - 1] : 'à semana anterior';
   const vem = oQueVem(rv.ate), mostra = vem.slice(0, 3);
   return '<section class="bloco revisao" aria-label="' + (mes ? 'Seu mês' : 'Sua semana') + '" data-revisao="' + rv.tipo + '"' +
-      ' data-de="' + rv.P.de + '" data-ate="' + rv.P.ate + '" data-entrou="' + x.entrou + '" data-saiu="' + x.saiu + '" data-sobrou="' + x.sobrou + '">' +
+      ' data-de="' + rv.P.de + '" data-ate="' + rv.P.ate + '" data-entrou="' + x.entrou + '" data-saiu="' + x.saiu + '" data-sobrou="' + x.sobrou + '" data-chave="' + esc(rv.chave) + '">' +
     '<div class="seu-dia-cab"><span class="rotulo">' + (mes ? 'Seu mês' : 'Sua semana') + '</span><b>' + esc(mes ? MESES[Number(rv.P.de.slice(5, 7)) - 1] : rv.P.nome) + '</b></div>' +
     '<div class="seu-dia-trio">' +
       '<div><span>Entrou</span><b>' + dinheiro(x.entrou) + '</b>' + quandoEntrou(rv, x.entrou) + '</div>' +
@@ -7343,6 +7607,7 @@ function cartaoRevisao() {
       '<div><span>Sobrou</span><b' + (x.sobrou < 0 ? ' class="neg"' : '') + '>' + comSinal(x.sobrou) + '</b></div>' +
     '</div>' +
     '<p class="seu-dia-sub">' + (x.subiu ? esc(x.subiu.nome) + ' subiu ' + semQuebra(dinheiro(x.subiu.dif)) + ' em relação ' + esc(nomeAntes) + '.'
+      : !x.compara ? 'Ainda não há ' + (mes ? 'um mês inteiro' : 'uma semana inteira') + ' antes para comparar.'
       : 'Nenhuma categoria subiu em relação ' + esc(nomeAntes) + '.') + '</p>' +
     (mostra.length ? '<div class="rev-vem"><span class="rotulo">O que vem</span>' + mostra.map(function (it) {
       return '<p class="rev-vem-linha' + (it.sinal === '+' ? ' vem-mais' : '') + '"><span class="rev-vem-nome">' + esc(dataCurta(it.data) + ' · ' + it.texto) + '</span><b class="sem-quebra">' + it.sinal + ' ' + dinheiro(it.centavos) + '</b></p>';
@@ -7743,15 +8008,20 @@ function acaoV82(acao, ref) {
   return false;
 }
 
+// v106: na captura, porque a ficha tocada é redesenhada antes de o toque chegar aqui em cima
+document.addEventListener('click', function (ev) {
+  if (ev.target.closest('.folha [data-cat],.folha [data-dia],.folha [data-tipo],.folha [data-natureza],.folha [data-onde],.folha [data-parcelas]')) mexeuNaFolha = true;   // v106
+}, true);
 document.addEventListener('click', function (ev) {
   const b = ev.target.closest('[data-lancar],[data-acao],[data-fechar-folha]');
   if (!b) return;
-  if (b.hasAttribute('data-fechar-folha')) return fecharFolhas();
+  if (b.hasAttribute('data-fechar-folha')) return fecharSemSalvar();
   if (b.dataset.lancar) return lancar(b.dataset.lancar);
   const ref = b.dataset.ref;
   if (acaoV82(b.dataset.acao, ref)) return;   // v82: as ações do Lote 2
   switch (b.dataset.acao) {
     case 'lancar':          return abrirLancar();
+    case 'e-conta':         return responderEConta(ref === 'sim');   // v106
     case 'pn-periodo':      pnPeriodo = ref; pnDesloca = 0; pnMostra = PN_PASSO; return desenhar();
     case 'pn-volta':        if (!podeVoltarPainel()) return; pnDesloca--; pnMostra = PN_PASSO; return desenhar();
     case 'pn-avanca':       pnDesloca = Math.min(0, pnDesloca + 1); pnMostra = PN_PASSO; return desenhar();
@@ -7868,6 +8138,9 @@ document.addEventListener('click', function (ev) {
     case 'trocar-senha':    return window.veroAbrirSenha();
     case 'sincronizar':     return window.veroSincronizar();
     case 'sair':            return window.veroSair();
+    case 'recusados':       return window.veroRecusados();
+    case 'recusado-tentar': return window.veroRecusado(ref, true);
+    case 'recusado-tirar':  return window.veroRecusado(ref, false);
     case 'apagar-conversa': return window.veroLimparConversa();
     case 'copiar-codigo':   return copiarCodigo(window.veroConta().codigo);
     case 'enviar-codigo':   return enviarCodigo(window.veroConta().codigo);
@@ -7977,6 +8250,7 @@ document.addEventListener('click', function (ev) {
 
 // A busca não redesenha a tela: redesenhar tirava o foco do campo a cada letra.
 document.addEventListener('input', function (ev) {
+  if (ev.target.closest && ev.target.closest('.folha')) { mexeuNaFolha = true; fecharPerguntaConta(); }   // v106
   if (ev.target.id === 'busca') {
     buscaTexto = ev.target.value;
     pnMostra = PN_PASSO;
@@ -8025,7 +8299,19 @@ window.addEventListener('hashchange', function () { trocarDeTela(); });   // v88
 
 // No computador, Esc fecha a folha aberta.
 document.addEventListener('keydown', function (ev) {
-  if (ev.key === 'Escape') fecharFolhas();
+  if (ev.key === 'Escape') fecharSemSalvar();
+  // v106: a dica diz que o teclado do computador serve para o valor. Fora de um campo de texto, o número vai para o valor.
+  if (/^(\d|Backspace)$/.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.target && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName || '')) {
+    const aberta = folhaAberta(), tecla = aberta && aberta.id === 'folha-lancar' ? aberta.querySelector(ev.key === 'Backspace' ? '[data-apagar]' : '[data-d="' + ev.key + '"]') : null;
+    if (tecla) { ev.preventDefault(); tecla.click(); fecharPerguntaConta(); }
+  }
+  // v106: com a folha aberta, o Tab anda só dentro dela
+  const folha = ev.key === 'Tab' ? folhaAberta() : null;
+  if (folha) {
+    const itens = [].filter.call(folha.querySelectorAll('button,input,select,textarea,a[href]'), function (x) { return !x.disabled && x.getClientRects().length; });
+    const i = itens.indexOf(document.activeElement);
+    if (itens.length && (ev.shiftKey ? i <= 0 : i === itens.length - 1)) { ev.preventDefault(); itens[ev.shiftKey ? itens.length - 1 : 0].focus(); }
+  }
   if (ev.key === 'Enter' && ev.target && ev.target.id === 'ia-inicio') enviarPerguntaInicio();
 });
 
@@ -8183,13 +8469,25 @@ function gravarInscricao(sub) {
   }).then(function (r) { if (r.error) throw r.error; });
 }
 
-function desativarAvisos() {
-  navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+function tirarInscricao(reg) {
+  if (!reg || !reg.pushManager) return Promise.resolve();
+  return reg.pushManager.getSubscription().then(function (sub) {
     if (!sub) return;
     const sb = window.veroSync && window.veroSync.cliente && window.veroSync.cliente();
     const fim = function () { return sub.unsubscribe(); };
     return sb ? sb.from('push_inscricoes').delete().eq('endpoint', sub.endpoint).then(fim, fim) : fim();
-  }).then(function () { avisosAtivos = false; desenhar(); });
+  });
+}
+/** v106: quem saía da conta continuava recebendo os avisos com o nome das contas. Chamado antes de encerrar a sessão, porque
+    apagar a inscrição pede o login. Nunca segura a saída por mais de 4 segundos. */
+window.veroSoltarAvisos = function () {
+  const sw = navigator.serviceWorker;
+  if (!sw || !sw.getRegistration) return Promise.resolve();
+  const limite = new Promise(function (ok) { setTimeout(ok, 4000); });
+  return Promise.race([sw.getRegistration().then(tirarInscricao), limite]).catch(function () { /* a saída não depende disto */ }).then(function () { avisosAtivos = null; });
+};
+function desativarAvisos() {
+  navigator.serviceWorker.ready.then(tirarInscricao).then(function () { avisosAtivos = false; desenhar(); });
 }
 /* Aviso curto: oferecerDesfazer(texto, null) mostra só o texto, sem "Desfazer". */
 function avisarCurto(t) { oferecerDesfazer(t, null); }
