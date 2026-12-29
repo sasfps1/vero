@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 104;
+const VERSAO = 105;
 let soMemoria = false;
 
 const VAZIO = {
@@ -519,8 +519,13 @@ function limiteDoDia(livre) {
   // Cada conta congela o seu: trocar de conta na tela não pode mexer no limite de ninguém.
   const chave = contaVista() === 'todos' ? 'limite' : 'limite_' + verConta;
   const c = S.config[chave];
-  if (c && c.dia === h && livre <= c.base) return c.centavos;
-  S.config[chave] = { dia: h, centavos: bruto, base: livre };
+  /* 28/12: o congelamento é só contra o GASTO de hoje. Se o dinheiro caiu por outro motivo (entrada apagada ou
+     desfeita, conta nova, empréstimo, gasto com data de ontem), o limite antigo prometia dinheiro que não existe. */
+  const total = livre + gastoDeHoje();
+  // A queda não é gravada: enquanto dura, o limite é menor; se o dinheiro volta (Desfazer), o limite volta junto.
+  if (c && c.dia === h && livre <= c.base) return c.total === undefined || total >= c.total ? c.centavos
+    : Math.min(c.centavos, total <= 0 ? 0 : Math.floor(total * (1 - S.config.folga) / diasRestantes() / red) * red);
+  S.config[chave] = { dia: h, centavos: bruto, base: livre, total: total };
   guardar();
   return bruto;
 }
@@ -805,6 +810,7 @@ const ICONES = {
   sol: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   lua: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
   auto: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 3v18',
+  camera: 'M4 8h3.2l1.6-2.4h6.4L16.8 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.6a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8z',
   olho: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   'olho-fechado': 'M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 3.9M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2'
 };
@@ -879,7 +885,10 @@ function sinNorm(t) {
 }
 function bateNaBusca(l, t) {
   if (sinNorm(l.nota + ' ' + categoriaDe(l)).includes(t)) return true;
-  return /^[\d.,]+$/.test(t) && dinheiroReal(l.centavos).includes(t);
+  // 28/12: "1250", "1.250" e "50.50" acham o valor; o ponto de milhar não atrapalha.
+  if (!/^[\d.,]+$/.test(t)) return false;
+  const v = t.replace(/\.(?=\d{3}(\D|$))/g, '').replace('.', ',');
+  return dinheiroReal(l.centavos).replace(/\./g, '').includes(v);
 }
 
 /** Dias corridos entre duas datas. Em UTC: o horário de verão não pode comer um dia. */
@@ -1065,7 +1074,7 @@ function trocarTema() {
   S.config.tema = temaAgora() === 'claro' ? 'escuro' : 'claro';   // v89: só dois
   guardar();
   desenhar();
-  oferecerDesfazer(S.config.tema === 'claro' ? 'Tema claro' : 'Tema escuro', null);
+  if (!ultimoDesfazer) oferecerDesfazer(S.config.tema === 'claro' ? 'Tema claro' : 'Tema escuro', null);   // 28/12: não apaga um Desfazer aberto
 }
 
 /** v79: a escolha direta de Ajustes (Automático · Dia · Noite). Mesmo campo do botão do PC. */
@@ -1091,11 +1100,11 @@ function desenhar() {
   });
   // v56 (Início v2): "Boa tarde, SAS" e, por baixo, "terça, 17 de novembro".
   const quem = haContas() ? nomeDaVaga(minhaVaga()) : '';
-  document.getElementById('topo-titulo').textContent = r === 'inicio' ? saudacao() + (quem ? ', ' + quem : '') : r === 'ajustes' ? 'Configurações' : r === 'sabe' ? 'O que o Vero sabe' : r === 'pessoas' ? nomeDaAbaCasa() : r[0].toUpperCase() + r.slice(1);
+  document.getElementById('topo-titulo').textContent = r === 'inicio' ? saudacao() + (quem && telaUnica && telaUnica.matches ? ', ' + quem : '') : r === 'ajustes' ? 'Configurações' : r === 'sabe' ? 'O que o Vero sabe' : r === 'pessoas' ? nomeDaAbaCasa() : r[0].toUpperCase() + r.slice(1);
   // v81 (L1.5): a aba se chama "Casa" para quem divide e "Pessoas" para quem usa só (resposta do primeiro uso)
   const abaCasa = document.querySelector('nav.barra a[data-rota="pessoas"]');
   if (abaCasa && abaCasa.lastChild && abaCasa.lastChild.nodeType === 3) abaCasa.lastChild.nodeValue = nomeDaAbaCasa();
-  document.getElementById('topo-mes').textContent = r === 'inicio' ? dataDoTopo() : 'Dia ' + diaDe(hoje()) + ' de ' + MESES[Number(n.mes.slice(5, 7)) - 1];
+  document.getElementById('topo-mes').textContent = r === 'inicio' ? (quem && !(telaUnica && telaUnica.matches) ? quem + ' · ' + dataCurta(hoje()) : dataDoTopo()) : 'Dia ' + (quem && !(telaUnica && telaUnica.matches) ? dataCurta(hoje()) : diaDe(hoje()) + ' de ' + MESES[Number(n.mes.slice(5, 7)) - 1]);
   document.body.classList.toggle('rota-inicio', r === 'inicio');
   // Configurações não mudam de uma conta para a outra: lá o botão só confundiria.
   document.getElementById('seletor-conta').hidden = !haContas() || r === 'ajustes' || r === 'sabe';
@@ -1133,6 +1142,11 @@ function desenhar() {
   paginarTudo();
   // v80: veio do Início tocando num destino: o Painel abre já nos lançamentos daquela categoria
   // (ou, pelo "Mais N destinos", em "Para onde foi").
+  if (rolarPara === 'o-dia') {
+    rolarPara = '';
+    const d = r === 'inicio' && document.querySelector('.v2-periodo');
+    if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start' });
+  }
   if (r === 'painel' && rolarPara) {
     const l = document.getElementById(rolarPara);
     rolarPara = '';
@@ -1619,7 +1633,7 @@ function entradaQueSeRepete() {
     if (v < ENTRADA_MINIMA) return;
     if (!ls.every(function (l) { return Math.abs(l.centavos - v) <= v * REPETE_VALOR && Math.abs(diaDe(l.data) - d) <= REPETE_DIA; })) return;
     const ult = ls[1], nome = String(ult.nota || '').trim() || ult.categoria || 'Entrada';
-    if (nomes.indexOf(sinNorm(nome).trim()) >= 0) return;
+    if (nomes.indexOf(sinNorm(nome.slice(0, 40)).trim()) >= 0) return;
     out.push({ chave: k, nome: nome.slice(0, 40), centavos: ult.centavos, dia: d, categoria: ult.categoria || '', jaEsteMes: !!(pm[mesH] && pm[mesH].length) });
   });
   return out.sort(function (a, b) { return b.centavos - a.centavos; })[0] || null;
@@ -1697,7 +1711,7 @@ function adiarPergunta(chave) {
   contarIgnorada(chave, t && t.chave === chave ? t.rotulo : '');
   S.config.perguntaNaTela = { chave: chave, rotulo: t && t.chave === chave ? t.rotulo : '', dia: hoje(), contada: true };
   S.config.perguntouEm = hoje(); guardar(); desenhar();
-  oferecerDesfazer('Pergunto de novo daqui a ' + PERGUNTA_ADIA_DIAS + ' dias', function () {
+  oferecerDesfazer(aposentada(chave) ? 'Certo, não pergunto mais isso' : 'Pergunto de novo daqui a ' + PERGUNTA_ADIA_DIAS + ' dias', function () {
     const a = JSON.parse(antes);
     if (a.a) S.config.perguntaAdiada = a.a; else delete S.config.perguntaAdiada;
     if (a.p) S.config.perguntouEm = a.p; else delete S.config.perguntouEm;
@@ -1750,7 +1764,7 @@ function telaInicio(n) {
   const celular = !(telaUnica && telaUnica.matches);
   if (celular) return inicioV2(n, p, r, ficou, pctFicou, est, abas, podeGastar ? sobra : null, Date.now() - ultimo < 5000);
   // v58: no computador, o Início do DNA v3 da marca (19/11). O código antigo abaixo fica de reserva.
-  return inicioPCv3(n, p, r, ficou, est, abas, podeGastar ? sobra : null, Date.now() - ultimo < 5000);
+  return inicioPC105(n, p, r, ficou, abas, est);
   const textoPode = podeGastar ?'Pode gastar ' + dinheiro(sobra) + ' hoje' : r.entradas ? pctFicou + '% do que entrou' : '—';
   const heroiCel = '<section class="bloco he heroi heroi-cel' + (Date.now() - ultimo < 5000 ? ' pulso' : '') + classeEstado + '">' +
     '<span class="rotulo">Sobrou ' + p.quando + '</span>' +
@@ -1904,10 +1918,7 @@ function heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) {
       '<div><span>Saiu</span><b>' + (r.saidas ? '−' : '') + dinheiro(r.saidas) + '</b></div>' +
     '</div>' +
     // v104: sem a frase de baixo (ver heroiPCv3)
-    linhaCarteiraHeroi() +   // v89: o dinheiro de verdade, ao lado do resultado
-  '</section>' +
-  // v79 (ordem dele, 02/12 10h35): no celular o aviso fica ABAIXO do "Sobrou hoje", não dentro
-  avisoHojeAmanha('fora');
+  '</section>';
 }
 
 function oDeSempreV2() {
@@ -1948,17 +1959,16 @@ function listaV2(p) {
 function inicioV2(n, p, r, ficou, pctFicou, est, abas, pode, pulso) {
   return '<div class="painel inicio v2">' +
     seletorCarteiraV2() +
+    mesDoInicio(n, carteiraLinha()) + avisoDaAgenda() + calendario105(n, true) +   // v105 (22/12 19h20, ele): o principal, o aviso da agenda e o calendário abrem o app; o dia vem logo abaixo
     '<nav class="abas filtros v2-periodo" aria-label="Período">' + abas + '</nav>' +
     avisoPagoPorOutro(true) +
     heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) +
     linhaReserva(n) +
     // v79: a Leitura do Vero saiu (ordem dele) e a faixa da agenda subiu para dentro do herói (avisoHojeAmanha).
-    lugarDaPergunta() +   // v91: o lugar da pergunta (o dia, a revisão, ou uma pergunta de aprender)
-    oDeSempreV2() +
+    oDeSempreV2() + botaoNotinha() +
     listaV2(p) +
-    secaoParaOndeTiles(p) +
-    cartaoContas(n) +
-    calendarioDoMes(true) +
+    ondeFoiNoMes(n) + oQueVemNoMes(n) +   // v105: as mesmas duas listas do PC
+    lugarDaPergunta() +   // v91: o lugar da pergunta (o dia, a revisão, ou uma pergunta de aprender)
     (inicioVista === 'mes' ? secaoPorDia(n) : '') +
     avisos() +
     conversaCartao() +
@@ -2143,7 +2153,7 @@ function cartaoContas(n) {
   const rh = resumoEntre(h, h), sobrouHoje = Math.max(0, rh.entradas - rh.saidas);
   let cobre = '';
   if (primeira && primeira.tipo === 'conta' && sobrouHoje > 0) {
-    const pc = Math.min(100, Math.round(sobrouHoje / primeira.centavos * 100));
+    const pc = Math.min(100, Math.floor(sobrouHoje / primeira.centavos * 100));
     cobre = '<div class="cobre" data-cede="1"><span>' + (pc >= 100 ? 'O que sobrou hoje já paga a ' + esc(primeira.nome) + ' inteira.'
       : 'O que sobrou hoje já cobre <b>' + pc + '%</b> da ' + esc(primeira.nome) + ' · faltam ' + dinheiro(primeira.centavos - sobrouHoje)) + '</span>' +
       '<div class="barra-cobre"><i style="width:' + pc + '%"></i></div></div>';
@@ -2393,7 +2403,7 @@ function roscaHtml(fatias, total, aria) {
   });
   const maior = fatias[0];
   return '<div class="rosca"><svg viewBox="0 0 100 100" role="img" aria-label="' + aria + '">' + arcos + '</svg>' +
-    '<div class="rosca-centro"><span>' + esc(maior.nome) + '</span><b>' + Math.round(maior.centavos / total * 100) + '%</b></div></div>';
+    '<div class="rosca-centro"><span>' + esc(maior.nome) + '</span><b>' + partesDe100(fatias.map(function (x) { return x.centavos; }))[0] + '%</b></div></div>';
 }
 
 /** O X do mês (05/11, fase 1 do plano): os dias em que ele lançou ficam acesos.
@@ -2645,7 +2655,7 @@ function proximaSemana(semHojeAmanha) {
 
 function mudarMesCal(passo) {
   const h = hoje().slice(0, 7);
-  if (Number(passo) === 0) calMes = null;
+  if (Number(passo) === 0) calMes = (inicioVista === 'dia' && inicioDia ? inicioDia : h).slice(0, 7) === h ? null : h;   // 28/12: "Hoje" é o mês de hoje
   else {
     const atual = calMes || (inicioVista === 'dia' && inicioDia ? inicioDia : hoje()).slice(0, 7);
     // Dois anos para cada lado chegam para um calendário de casa.
@@ -3210,6 +3220,436 @@ function mesesDoGrafico(P, n) {
   for (let k = n - 1; k >= 0; k--) { const m = mesSomado(fim, -k); if (m >= ini) lista.push(m); }
   return lista;
 }
+/* ── v105 · UMA LINHA DE CONSTRUÇÃO (22/12) ───────────────────────────────────────────────────────────────────────────
+   Pedido dele (17h54): "olhar com clareza e saber o que eu gastei, quanto foi, o que sobrou na carteira, o que entrou no
+   mês, o que saiu". Correção dele (18h14, vendo a 1.ª montagem): o CALENDÁRIO não sai da primeira tela, e o Painel traz
+   "o mesmo branding, a mesma linha de construção".
+   O esqueleto é o do Painel que ele aprovou em 20/12: cartão grande com UM número que manda, um cartão ao lado, a segunda
+   fileira embaixo. Início e Painel usam a MESMA cabeça de números (cabecaDeNumeros) e as mesmas colunas.
+   ⭐ UMA FONTE: os números saem de calc() e de saldoDaCarteira(). Aqui só se soma quanto do que saiu foi conta (l.conta). */
+/** O sinal acompanha o "R$", não o número: no tamanho do número, o menos virava um traço enorme. */
+function menos105(c) { return c < 0 ? '<span class="sn5">−</span>' : ''; }
+function cabecaDeNumeros(rot, c, figs, classe, sinal) {
+  const s = sinal === undefined || sinal ? menos105(c) : '', longo = Math.abs(c) >= 100000000 ? ' longo' : '';
+  return '<div class="n5"><div class="n5-m"><span class="rotulo">' + esc(rot) + '</span><div class="numero-grande n5-v ' + (classe || '') + longo + '" data-centavos="' + c + '">' + s + numeroGrande(Math.abs(c)) + '</div></div>' +
+    '<div class="n5-fs' + longo + '">' + figs.map(function (f) { return '<div class="n5-f ' + (f[2] || '') + '"><span>' + f[0] + '</span><b data-centavos="' + f[1] + '">' + dinheiro(Math.abs(f[1])) + '</b></div>'; }).join('') + '</div></div>';
+}
+function saiuEmContas(de, ate) {
+  return lancamentosVistos().reduce(function (a, l) { return l.tipo === 'saida' && l.conta && l.data >= de && l.data <= ate ? a + l.centavos : a; }, 0);
+}
+function mesDoInicio(n, carteira) {
+  const sobrou = n.entradas - n.saidas, contas = saiuEmContas(n.ciclo.de, n.ciclo.ate), dia = n.saidas - contas;
+  const topo = Math.max(n.entradas, n.saidas, 1), pct = function (v) { return (Math.max(0, v) * 100 / topo).toFixed(2) + '%'; };
+  const oque = !n.euDevo ? 'contas' : n.contasFalta ? 'contas e dívidas' : 'dívidas';
+  const frase = n.faltaPagar && sobrou >= n.faltaPagar ? 'Já cobre os <b>' + semCentavos(n.faltaPagar) + '</b> de ' + oque + ' que faltam.' : n.faltaPagar ? 'Ainda vão sair <b>' + semCentavos(n.faltaPagar) + '</b> em ' + oque + '.' : !n.entradas && !n.saidas ? 'O primeiro lançamento já aparece aqui.' : 'Nenhuma conta por pagar.';
+  return '<section class="bloco he i5-mes" aria-label="O seu mês">' +
+    cabecaDeNumeros(cicloLigado() ? 'Sobrou desde ' + dataCurta(n.ciclo.de) : 'Sobrou em ' + nomeDoMes(n.mes), sobrou, [['Entrou', n.entradas, 'e'], ['Saiu', n.saidas, 's']], 'i5-sobrou') +
+    '<div class="i5-barra" role="img" aria-label="' + (n.entradas ? 'De cada R$ 100 que entraram, saíram R$ ' + Math.round(n.saidas * 100 / n.entradas) : 'Nada entrou ainda') + '">' +
+      (contas ? '<i class="c" style="width:' + pct(contas) + '"></i>' : '') + (dia ? '<i class="d" style="width:' + pct(dia) + '"></i>' : '') + (sobrou > 0 ? '<i class="s" style="width:' + pct(sobrou) + '"></i>' : '') +
+      (sobrou < 0 && n.entradas ? '<em style="left:' + pct(n.entradas) + '"></em>' : '') + '</div>' +
+    '<p class="i5-pe">' + (n.saidas ? '<span>' + (contas ? '<span class="sem-quebra"><i class="m5-l c"></i>Contas ' + semCentavos(contas) + '</span>' : '') + (dia ? '<span class="sem-quebra"><i class="m5-l d"></i>Dia a dia ' + semCentavos(dia) + '</span>' : '') + (sobrou > 0 ? '<span class="sem-quebra i5-largo"><i class="m5-l v"></i>Sobrou</span>' : '') + '</span>' : '') + '<span>' + frase + '</span></p>' + (carteira || '') + '</section>';
+}
+/** No celular a carteira é uma linha do cartão do mês: o calendário precisa caber na primeira tela (22/12 19h20, ele). */
+function carteiraLinha() {
+  const k = principalAqui(), saldo = k ? saldoDaCarteira(k) : 0;
+  return '<button type="button" class="i5-cl" data-acao="conferir-carteira"><span>Na carteira agora</span>' +
+    (k ? '<b class="i5-saldo" data-centavos="' + saldo + '">' + (saldo < 0 ? '−' : '') + dinheiro(Math.abs(saldo)) + '</b>' : '<b class="i5-diz">Dizer quanto tenho</b>') + '</button>';
+}
+/* ── o aviso da agenda (22/12 19h20, ele: "um aviso, pô, tal dia vai ser tal coisa que você marcou"). Fala com a pessoa pelo
+   nome da conta dela; sem conta, só a data. O que ela marcou vem antes da conta que vence no mesmo dia. ── */
+const AVISO_AGENDA_DIAS = 14;
+function avisosProximos() {
+  const x = [], eu = haContas() ? minhaVaga() : '';
+  for (let k = 0; k < AVISO_AGENDA_DIAS; k++) { const d = dataMais(k);
+    agendaDoDia(d).forEach(function (a) { x.push({ d: d, o: 0, verbo: eu && a.vaga && a.vaga !== eu ? 'tem' : 'você marcou', t: a.titulo, fim: a.hora ? a.hora.replace(':00', 'h').replace(':', 'h') : '' }); });
+    if (k < 2 && feriadoEm(d)) x.push({ d: d, o: 2, verbo: 'é feriado', t: feriadoEm(d), fim: '' }); }
+  itensHojeAmanha().forEach(function (i) { if (i.conta) x.push({ d: i.data, o: 1, verbo: 'vence', t: i.texto.replace(/^Vence /, ''), fim: i.valor }); });
+  return x.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.o - b.o; });
+}
+function fraseDoAviso(i) {
+  const quem = haContas() ? nomeDaVaga(minhaVaga()) : '', dias = Math.round((dataDe(i.d) - dataDe(hoje())) / 86400000), sem = DIAS_SEMANA[dataDe(i.d).getDay()];
+  const quando = dias === 0 ? 'hoje ' : dias === 1 ? 'amanhã ' : sem + ', dia ' + diaDe(i.d) + (i.d.slice(0, 7) === hoje().slice(0, 7) ? '' : ' de ' + MESES[Number(i.d.slice(5, 7)) - 1]) + ', ', s = (quem ? quem + ', ' : '') + quando + i.verbo;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function avisoDaAgenda() {
+  const x = avisosProximos(), i = x[0];
+  if (!i) return '';
+  return '<button type="button" class="bloco i5-av" data-acao="dia-abrir" data-ref="' + i.d + '">' + icone(i.o === 1 ? 'recibo' : 'agenda') +
+    '<span class="i5-av-t"><small>' + esc(fraseDoAviso(i)) + '</small><span class="i5-av-l"><b>' + esc(i.t) + '</b>' + (i.fim ? '<em>· ' + esc(i.fim) + '</em>' : '') + '</span></span>' + (x.length > 1 ? '<span class="i5-av-n" aria-label="e mais ' + (x.length - 1) + '">+' + (x.length - 1) + '</span>' : '') + '</button>';
+}
+/** Na célula do celular cabem uns seis algarismos: sem centavos e, de 10 mil para cima, em mil. O valor inteiro abre no toque. */
+function curto105(c) {
+  if (S.config.oculto) return '•••';
+  const r = Math.round(Math.abs(c) / 100);
+  return r >= 1e6 ? (r / 1e6).toFixed(1).replace('.', ',') + '\u202fmi' : r >= 1e4 ? Math.round(r / 1000) + '\u202fmil' : r.toLocaleString('pt-BR');
+}
+function carteiraDoInicio() {
+  const k = principalAqui(), saldo = k ? saldoDaCarteira(k) : 0;
+  const quando = !k ? '' : !k.em ? 'Toque para conferir' : k.desde === hoje() ? 'Conferida hoje' : 'Conferida em ' + dataCurta(k.desde);
+  return '<button type="button" class="bloco i5-cart" data-acao="conferir-carteira"><span class="rotulo">' + (k ? 'Na carteira agora' : 'Na carteira') + '</span>' +
+    (k ? '<b class="numero-grande i5-saldo' + (Math.abs(saldo) >= 100000000 ? ' longo' : '') + '" data-centavos="' + saldo + '">' + menos105(saldo) + numeroGrande(Math.abs(saldo)) + '</b><small>' + quando + '</small>'
+      : '<b class="i5-dizer">Quanto você tem agora?</b><small>Diga uma vez; o Vero acompanha daí em diante.</small>') + '</button>';
+}
+/* ── o calendário do Início no computador: o mês inteiro na primeira tela, sem caixa em volta de cada dia. Cada dia diz o
+   que sobrou nele (a conta do "Sobrou hoje"); a conta que ainda vem mostra nome e valor no dia dela. O "R$" se repetia 30
+   vezes: sai do quadro e fica dito uma vez embaixo do nome do mês. ── */
+function calendario105(n, cel1) {
+  const h = hoje(), base = (inicioVista === 'dia' && inicioDia ? inicioDia : h).slice(0, 7), mes = calMes || base, total = diasNoMes(mes), atual = mes === h.slice(0, 7);
+  const p = mes.split('-').map(Number), vazio = new Date(p[0], p[1] - 1, 1).getDay(), lancou = {}, contas = {};
+  const seco = cel1 ? curto105 : function (c) { return S.config.oculto ? '••••' : dinheiro(Math.abs(c)).replace(/^R\$\s*/, ''); };
+  lancamentosVistos().forEach(function (l) { if (l.data.slice(0, 7) === mes) lancou[diaDe(l.data)] = 1; });
+  contasVistas().filter(function (c) { return contaValeNoMes(c, mes) && !ehEntrada(c); }).forEach(function (c) {
+    // 28/12: "paga" é não faltar nada nesta vista (na conta dividida, um pode ter pago e o outro não). E conta sem mês de início não cobra mês que já passou.
+    const d = Math.min(c.dia, total), v = faltaDaConta(c, mes), semInicio = mes < cicloDe(h).de.slice(0, 7) && !/^\d{4}-\d{2}$/.test(c.desde || '');
+    (contas[d] = contas[d] || []).push({ nome: c.nome, paga: !v && (donoPagou(c, mes) || centavosDe(c) > 0 || parteDoOutro(c) > 0), v: semInicio ? 0 : v });
+  });
+  let cel = '';
+  for (let i = 0; i < vazio; i++) cel += '<span class="k5-x"></span>';
+  for (let d = 1; d <= total; d++) {
+    const data = mes + '-' + p2(d), fer = feriadoEm(data), ag = agendaDoDia(data), ct = contas[d] || [], abertas = ct.filter(function (c) { return !c.paga; }), marcado = selDias.indexOf(data) >= 0;
+    const sob = lancou[d] && data <= h ? resumoEntre(data, data).resultado : null, vem = abertas.reduce(function (a, c) { return a + (c.v || 0); }, 0);
+    const nota = abertas.length ? abertas[0].nome + (abertas.length > 1 ? ' +' + (abertas.length - 1) : '') : ag.length ? textoCompromisso(ag[0]) + (ag.length > 1 ? ' +' + (ag.length - 1) : '') : fer ? fer : ct.length ? ct[0].nome + (ct.length > 1 ? ' +' + (ct.length - 1) : '') : '';
+    const valor = sob !== null && sob !== 0 ? '<b class="k5-v' + (sob > 0 ? ' mais' : '') + (cel1 && Math.abs(sob) >= 1e7 ? ' longo' : '') + '">' + (sob > 0 ? '+' : '−') + seco(sob) + '</b>' : vem ? '<b class="k5-v vem">−' + seco(vem) + '</b>' : '';
+    const diz = 'Dia ' + d + (sob !== null ? ', sobrou ' + (sob < 0 ? 'menos ' : '') + dinheiro(Math.abs(sob)) : '') + ct.map(function (c) { return ', ' + c.nome + (c.paga ? ' paga' : ' vence' + (c.v ? ', ' + dinheiro(c.v) : '')); }).join('') + ag.map(function (a) { return ', ' + a.titulo; }).join('') + (fer ? ', feriado: ' + fer : '') + (marcado ? ', marcado para somar' : '');
+    cel += '<button type="button" class="k5-d' + (data === h ? ' hoje' : '') + (data > h ? ' futuro' : '') + (marcado ? ' sel' : '') + (inicioVista === 'dia' && data === inicioDia ? ' aberto' : '') + '" data-acao="dia-abrir" data-ref="' + data + '" aria-pressed="' + marcado + '" aria-label="' + esc(diz) + '" title="' + esc(diz) + '">' +
+      '<span class="k5-c"><span class="k5-n">' + d + '</span>' + (cel1 ? (abertas.length || ag.length || fer ? '<i class="k5-p"></i>' : '') : nota ? '<small class="k5-o' + (abertas.length ? ' vence' : ag.length ? ' ag' : '') + '">' + esc(nota) + '</small>' : '') + '</span>' + valor + '</button>';
+  }
+  for (let i = (vazio + total) % 7; i && i < 7; i++) cel += '<span class="k5-x"></span>';
+  const prox = atual && !cel1 ? avisosProximos() : [], nome = MESES[p[1] - 1];
+  const sub = selModo && !selDias.length ? (cel1 ? 'Toque nos dias que quer somar.' : 'Clique nos dias que quer somar. Ctrl+clique também marca.')
+    : prox.length ? '<span class="q">' + esc(fraseDoAviso(prox[0])) + ':</span> <b class="t">' + esc(prox[0].t) + '</b>' + (prox[0].fim ? ' <b class="q">· ' + esc(prox[0].fim) + '</b>' : '') + (prox.length > 1 ? ' <i class="q">+' + (prox.length - 1) + '</i>' : '')
+    : cel1 ? 'Sobra do dia, em reais. Toque para ver ou marcar.' : 'Em reais, o que sobrou em cada dia';
+  return '<section class="bloco i5-cal' + (cel1 ? ' cel' : '') + '" aria-label="Calendário"><div class="i5-cal-cab"><div><h2>' + nome.charAt(0).toUpperCase() + nome.slice(1) + (p[0] !== Number(h.slice(0, 4)) ? ' ' + p[0] : '') + '</h2><p>' + sub + '</p></div>' +
+      '<span class="i5-setas">' + (!atual ? '<button type="button" class="i5-b txt" data-acao="cal-mes" data-ref="0">Hoje</button>' : '') +
+      '<button type="button" class="i5-b" data-acao="cal-mes" data-ref="-1" aria-label="Mês anterior">' + icone('voltar') + '</button><button type="button" class="i5-b" data-acao="cal-mes" data-ref="1" aria-label="Próximo mês">' + icone('avancar') + '</button>' +
+      '<button type="button" class="i5-b txt' + (selModo ? ' activo' : '') + '" data-acao="cal-somar" aria-pressed="' + selModo + '" title="Ctrl+clique num dia também marca">' + (selModo ? 'Pronto' : 'Somar dias') + '</button></span></div>' +
+    '<div class="k5" role="group" aria-label="Dias de ' + nome + '" style="--sem:' + Math.ceil((vazio + total) / 7) + '">' + ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map(function (s) { return '<span class="k5-s" aria-hidden="true">' + s + '</span>'; }).join('') + cel + '</div>' + faixaSomaDias() + '</section>';
+}
+/** O dia (ou o período escolhido): quanto sobrou, o de sempre, a notinha e os lançamentos. */
+function diaDoInicio(n, p, r, ficou, abas, est) {
+  return '<section class="bloco i5-dia' + (est && est.estado ? ' modo-' + est.estado : '') + '" aria-label="O dia"><nav class="abas filtros" aria-label="Período">' + abas + '</nav>' +
+    '<div class="i5-topo"><div class="i5-dia-n"><span class="rotulo">Sobrou ' + p.quando + '</span>' + botaoSignifica() + '<div class="numero-grande i5-num" data-centavos="' + ficou + '">' + menos105(ficou) + numeroGrande(Math.abs(ficou)) + '</div></div>' +
+    '<div class="i5-es"><p><span>Entrou</span><b class="e">' + dinheiro(r.entradas) + '</b></p><p><span>Saiu</span><b>' + dinheiro(r.saidas) + '</b></p></div></div>' + linhaReserva(n) +
+    '<div class="i5-rola">' + oDeSempreV2() + listaV2(p) + '</div>' + botaoNotinha() + '</section>';
+}
+/* 28/12: a função que lê a foto (vero-cupom) ainda não está no servidor. Enquanto não estiver, nada na tela promete foto: colar e escrever
+   funcionam. No dia em que ela subir, trocar por true. */
+var LER_FOTO = false;
+function rotuloNotinha() { return LER_FOTO ? icone('camera') + 'Foto da notinha' : icone('mercado') + 'Notinha do mercado'; }
+function botaoNotinha() { return '<button type="button" class="btn contorno i5-foto" data-acao="nt-abrir">' + rotuloNotinha() + '</button>'; }
+/** O que saiu no mês, em ordem. A parte clara da barra é gosto (a mesma marca do Painel). */
+function ondeFoiNoMes(n) {
+  const g = paraOndeEntre(n.ciclo.de, n.ciclo.ate), topo = g.lista.slice(0, 5), max = topo.length ? topo[0].centavos : 1, resto = g.lista.length - topo.length;
+  const dica = fraseDosItens(n.ciclo.de, n.ciclo.ate);
+  return '<section class="bloco m5-cx m5-onde" aria-label="O que você gastou no mês"><div class="m5-cx-cab"><h2>Para onde foi</h2><b>' + dinheiro(g.total) + '</b></div>' +
+    (topo.length ? '<div class="m5-lista">' + topo.map(function (c) {
+      return '<button type="button" class="m5-cat" data-acao="ver-destino-mes" data-ref="' + esc(c.nome) + '" aria-label="' + esc(c.nome) + ': ' + dinheiro(c.centavos) + '. Ver os lançamentos"><span>' + esc(c.nome) + '</span><b>' + dinheiro(c.centavos) + '</b>' +
+        '<span class="m5-tr" aria-hidden="true"><i style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></i><i class="g" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></i></span></button>';
+    }).join('') + '</div><p class="m5-pe">' + (dica || (g.emocao ? '<span><i class="m5-l g"></i>Por gosto: <b>' + dinheiro(g.emocao) + '</b></span>' : '<span>Tudo o que saiu foi básico.</span>') + (resto > 0 ? '<a href="#/painel">mais ' + resto + ' no Painel</a>' : '')) + '</p>'
+      : '<p class="m5-vazio">Quando lançar um gasto, ele aparece aqui, do maior para o menor.</p>') + '</section>';
+}
+/** O que vem: as contas do período, o que está marcado para entrar e a agenda da semana, numa lista só, por data. */
+function oQueVemNoMes(n) {
+  const h = hoje(), x = [], ate = n.ciclo.ate;
+  contasAtrasadas().forEach(function (a) { x.push({ d: a.venc, t: a.conta.nome, v: -a.centavos, venceu: 1 }); });
+  contasDoCiclo().forEach(function (c) { x.push({ d: c.venc, t: c.c.nome, v: -c.centavos, venceu: c.venc < h }); });
+  abertos('peguei').forEach(function (e) { if (!e.prometida || e.prometida <= ate) x.push({ d: e.prometida || ate, t: 'Devolver a ' + e.pessoa, v: -falta(e), semData: !e.prometida }); });
+  aReceberProgramado().forEach(function (e) { if (e.data <= ate) x.push({ d: e.data, t: e.c.nome, v: e.centavos }); });
+  for (let k = 0; k < 7; k++) { const d = dataMais(k); agendaDoDia(d).forEach(function (a) { x.push({ d: d, t: textoCompromisso(a), v: 0 }); }); }
+  x.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+  const mostra = x.slice(0, 5), resto = x.length - mostra.length, prim = itensProximos().filter(function (i) { return i.tipo === 'conta'; })[0];
+  return '<section class="bloco m5-cx m5-vem" aria-label="O que vem"><div class="m5-cx-cab"><h2>O que vem</h2>' + '<b data-falta-pagar="' + n.contasFalta + '">' + dinheiro(n.contasFalta) + '</b></div>' + linhaDividas(n) +
+    (mostra.length ? '<div class="m5-lista">' + mostra.map(function (i) {
+      return '<button type="button" class="m5-lin" data-acao="dia-abrir" data-ref="' + i.d + '"><small' + (i.venceu ? ' class="venceu"' : '') + '>' + (i.semData ? 'sem data' : i.d === h ? 'hoje' : i.d === dataMais(1) ? 'amanhã' : (i.venceu ? 'era ' : '') + dataCurta(i.d)) + '</small><span>' + esc(i.t) + '</span>' +
+        '<b' + (i.v > 0 ? ' class="v-verde"' : '') + '>' + (i.v ? (i.v > 0 ? '+' : '') + dinheiro(Math.abs(i.v)) : '') + '</b></button>';
+    }).join('') + '</div>' : '<p class="m5-vazio">Nada vence nem está marcado ' + ateOFimDoPeriodo() + '.</p>') +
+    '<p class="m5-pe">' + (prim ? '<button type="button" class="btn contorno m5-paguei" data-acao="' + prim.acao + '" data-ref="' + esc(prim.ref) + '" aria-label="Paguei ' + esc(prim.nome) + '"><span>Paguei ' + esc(prim.nome) + '</span></button>' : '<span></span>') +
+      '<a href="#/contas">' + (resto > 0 ? 'mais ' + resto + ' em Contas' : 'ver Contas') + '</a></p></section>';
+}
+function inicioPC105(n, p, r, ficou, abas, est) {
+  const perg = lugarDaPergunta();
+  return '<div class="painel inicio v3 i5">' + avisoPagoPorOutro(true) +
+    '<div class="i5-g">' + mesDoInicio(n) + carteiraDoInicio() + calendario105(n) + diaDoInicio(n, p, r, ficou, abas, est) + '</div>' +
+    '<div class="i5-tres' + (perg ? '' : ' dois') + '">' + ondeFoiNoMes(n) + oQueVemNoMes(n) + (perg ? '<div class="i5-perg">' + perg + '</div>' : '') + '</div>' + conversaCartao() + '</div>';
+}
+/** O Painel usa a mesma cabeça: o livre manda, e ao lado a conta que leva até ele. */
+function contaDoPainel(C, n, doCalc, vai, rot, num, menos) {
+  return cabecaDeNumeros(rot, num, [['Entrou', C.entrou, 'e'], ['Saiu', C.saiu, 's']].concat(doCalc && vai ? [[!n.euDevo ? 'Contas que faltam' : n.contasFalta ? 'Contas e dívidas' : 'Dívidas', vai, 's']] : []).concat(doCalc && n.reserva ? [['Separado', n.reserva, 's']] : []), 'pd-num', menos);
+}
+
+/* ── v105 · A NOTINHA DO MERCADO (22/12, pedido dele, pela 3.ª vez: 05/11, 10/11 e hoje) ──────────────────────────────
+   "Eu tiro a foto, ele mapeia as coisas necessárias e desnecessárias... esse mês você comprou duas caixas de chocolate,
+   deu isso." Pesquisa: casa/PESQUISA - cupom item a item (17/11). O que ela decidiu e vale aqui:
+     · necessário e desnecessário se chamam BÁSICO e GOSTO: o app conta, não acusa;
+     · tudo chega marcado; a pessoa só toca no que discordar, e a escolha fica para as próximas;
+     · a soma dos itens é conferida com o total impresso; a diferença aparece escrita, não trava;
+     · conta-se por TIPO de item ("2 chocolates"), não por categoria larga.
+   Um mercado é UM lançamento (o Sobrou não muda de regra). Os itens moram em S.config.notas, ligados ao lançamento, só
+   neste aparelho, até a etapa do banco. Nota de lançamento apagado não conta. */
+// [nome, plural, grupo, papel, pista]. A ordem manda: o mais específico vem antes. A pista lê o nome ABREVIADO da nota.
+const TIPOS_ITEM = [
+  ['Achocolatado', 'achocolatados', 'Base da comida', 'basico', /achoc|nescau|toddy/],
+  ['Leite condensado', 'leites condensados', 'Doces', 'gosto', /leite cond|lte cond|\bcondens|\bmoca\b/],
+  ['Creme de leite', 'cremes de leite', 'Base da comida', 'basico', /creme (de )?(leite|lte)|cr leite/],
+  ['Leite de coco', 'leites de coco', 'Base da comida', 'basico', /leite (de )?coco/],
+  ['Leite em pó', 'leites em pó', 'Base da comida', 'basico', /leite (em )?po\b|\bninho\b/],
+  ['Chocolate', 'chocolates', 'Doces', 'gosto', /\bchoc|bombom|bis\b|kit ?kat|lacta|garoto|ferrero|trufa|snickers|barra ao leite/],
+  ['Sorvete', 'sorvetes', 'Doces', 'gosto', /sorvet|picole|acai/],
+  ['Biscoito', 'biscoitos', 'Doces', 'gosto', /bisc|bolach|wafer|cookie|recheado|\bcream crac/],
+  ['Bala e chiclete', 'balas e chicletes', 'Doces', 'gosto', /\bbala\b|\bbalas\b|chicl|pirulit|pacoc|halls|trident/],
+  ['Bolo', 'bolos', 'Doces', 'gosto', /\bbolo\b|panetone|chocotone|sobremesa|pudim|gelatina|doce de|goiabada/],
+  ['Salgadinho', 'salgadinhos', 'Petiscos', 'gosto', /salgad|chips|batata palha|doritos|cheetos|ruffles|pipoca|amendoim|elma/],
+  ['Refrigerante', 'refrigerantes', 'Bebidas', 'gosto', /refri|\brefr\b|coca ?cola|\bcoca\b|guarana|fanta|sprite|pepsi|\btubaina/],
+  ['Cerveja', 'cervejas', 'Bebidas', 'gosto', /cerv|\bbrahma|skol|heineken|antarctica|itaipava|\bcrystal\b/],
+  ['Vinho e destilado', 'vinhos e destilados', 'Bebidas', 'gosto', /vinho|vodka|whisk|cachac|\bgin\b|licor/],
+  ['Energético', 'energéticos', 'Bebidas', 'gosto', /energet|red ?bull|monster/],
+  ['Suco', 'sucos', 'Bebidas', 'gosto', /\bsuco|\bnectar|del ?valle|\btang\b|refresco/],
+  ['Água', 'águas', 'Bebidas', 'basico', /\bagua (min|sem|com|s\/|c\/)|agua mineral/],
+  ['Água sanitária', 'águas sanitárias', 'Limpeza', 'basico', /agua sanit|\bcandida\b|\bqboa/],
+  ['Pizza e congelado', 'pizzas e congelados', 'Petiscos', 'gosto', /pizza|lasanha|hamburg|nugget|empanad|congelad|\bhot pocket/],
+  ['Arroz', 'arroz', 'Base da comida', 'basico', /\barroz|\barr\b/],
+  ['Feijão', 'feijões', 'Base da comida', 'basico', /feij/],
+  ['Macarrão', 'macarrões', 'Base da comida', 'basico', /macar|espag|\bmassa\b|miojo|\bnissin|lamen|parafuso|penne/],
+  ['Farinha', 'farinhas', 'Base da comida', 'basico', /farinh|\bfar\b|fuba|tapioca|polvilho|amido|maizena|aveia|cuscuz|flocao/],
+  ['Açúcar', 'açúcares', 'Base da comida', 'basico', /acucar|\bacuc/],
+  ['Sal', 'sal', 'Base da comida', 'basico', /\bsal\b(?!.*(mic|torr))/],
+  ['Óleo e azeite', 'óleos e azeites', 'Base da comida', 'basico', /\boleo\b|azeite|vinagre/],
+  ['Molho e tempero', 'molhos e temperos', 'Base da comida', 'basico', /molho|\bext(rato)? (de )?tom|tempero|catchup|ketchup|maion|mostarda|caldo|oregano|colorau|\bpimenta do/],
+  ['Café', 'cafés', 'Base da comida', 'basico', /\bcafe\b|cappuc|filtro de papel/],
+  ['Ovos', 'ovos', 'Carnes e ovos', 'basico', /\bovos?\b/],
+  ['Frango', 'frangos', 'Carnes e ovos', 'basico', /frang|coxa|sobrecoxa|\bpeito\b|\basa\b/],
+  ['Linguiça e salsicha', 'linguiças e salsichas', 'Carnes e ovos', 'basico', /lingui|salsic|calabres/],
+  ['Peixe', 'peixes', 'Carnes e ovos', 'basico', /peixe|tilap|sardin|atum|merluz|camarao|bacalh/],
+  ['Carne', 'carnes', 'Carnes e ovos', 'basico', /carne|patinho|acem|alcatra|picanh|costel|\bbov|suin|bisteca|musculo|contra ?file|coxao|moida|maminha|lombo|bacon/],
+  ['Frios', 'frios', 'Laticínios', 'basico', /presunt|mussar|mucar|queijo|\bqjo|mortad|salame|peito de peru|requeij|\breq\b/],
+  ['Iogurte', 'iogurtes', 'Laticínios', 'basico', /iog|danone|activia|yakult|petit|bebida lact/],
+  ['Manteiga e margarina', 'manteigas e margarinas', 'Laticínios', 'basico', /manteig|margar|\bqualy/],
+  ['Leite', 'leites', 'Laticínios', 'basico', /\bleite\b|\blte\b/],
+  ['Pão', 'pães', 'Padaria', 'basico', /\bpao\b|\bpaes\b|bisnag|torrada|pao de/],
+  ['Banana', 'bananas', 'Hortifrúti', 'basico', /banana/],
+  ['Fruta', 'frutas', 'Hortifrúti', 'basico', /\bmaca\b|laranj|mamao|melanc|melao|\buva|abacax|manga\b|limao|morango|\bpera\b|tangerin|abacate|kiwi|maracuj/],
+  ['Verdura e legume', 'verduras e legumes', 'Hortifrúti', 'basico', /batata|cebola|\balho|tomate|cenour|alfac|couve|repolho|beterr|abobr|abobora|chuchu|pepino|pimentao|mandioca|brocol|cheiro ?verde|coentro|milho|ervilha|berinjela|inhame|quiabo/],
+  ['Papel higiênico', 'papéis higiênicos', 'Higiene', 'basico', /papel hig|\bpap hig|\bp hig/],
+  ['Papel toalha', 'papéis toalha', 'Limpeza', 'basico', /papel toa|toalha de papel|guardanap/],
+  ['Fralda', 'fraldas', 'Crianças', 'basico', /frald|lenco umed|pampers|huggies/],
+  ['Sabão e detergente', 'sabões e detergentes', 'Limpeza', 'basico', /sabao|\bsab\b (po|liq)|deterg|\bdet\b|amaciant|\bomo\b|desinf|limpador|alvej|esponja|multiuso|veja\b|saco (de )?lixo|inseticida|alcool|palha de aco|bombril|vassoura|\brodo\b/],
+  ['Higiene', 'itens de higiene', 'Higiene', 'basico', /sabonet|shamp|\bsh\b|condicion|creme dent|\bcr dent|pasta de dente|colgate|escova|desod|absorv|barbea|algodao|cotonete|fio dental|\bhidrat/],
+  ['Ração', 'rações', 'Bichos', 'basico', /racao|\bpet\b|areia (hig|gato)|petisco (cao|gato)/]
+];
+function limparNomeItem(nome) {
+  return semAcentoMin(nome).replace(/^\d{1,3}\s+(?=\d{6,})/, '').replace(/^\d{6,14}\s+/, '').replace(/[^a-z0-9%/ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+/** A chave da escolha da pessoa: o nome sem peso nem medida ("choc lacta 90g" e "choc lacta 165g" são o mesmo gosto). */
+function chaveDoItem(nome) { return limparNomeItem(nome).replace(/\b\d+[.,]?\d*\s?(kg|g|gr|ml|l|lt|un|und|m|cm|x\d+)?\b/g, '').replace(/\s+/g, ' ').trim(); }
+function classificarItem(nome) {
+  const t = limparNomeItem(nome), achou = TIPOS_ITEM.find(function (x) { return x[4].test(t); });
+  const minha = (S.config.notaEscolhas || {})[chaveDoItem(nome)] || (achou && (S.config.notaEscolhas || {})['tipo:' + achou[0]]);
+  return { tipo: achou ? achou[0] : '', grupo: achou ? achou[2] : 'Outros', papel: minha || (achou ? achou[3] : 'basico'), sei: !!achou || !!minha };
+}
+function tipoPorNome(t) { return TIPOS_ITEM.find(function (x) { return x[0] === t; }); }
+
+/* ── ler o texto da notinha (colado, digitado ou devolvido pela leitura da foto) ── */
+function centavosDoTexto(s) {
+  s = String(s || '').replace(/[^\d.,]/g, ''); if (!s) return 0;
+  const v = s.lastIndexOf(','), p = s.lastIndexOf('.'), dec = Math.max(v, p);
+  if (dec < 0 || s.length - dec - 1 !== 2) return Math.round(Number(s.replace(/[.,]/g, '')) * 100) || 0;
+  return Number(s.slice(0, dec).replace(/[.,]/g, '') + s.slice(dec + 1)) || 0;
+}
+function lerTextoDaNota(texto) {
+  const r = { loja: '', data: '', total: 0, desconto: 0, itens: [], fora: [], secos: [] };
+  // 28/12: "Carne 30" pode ser R$ 30, e "Supermercado 2000", "Caixa 12" e "Arroz tipo 1" não são preço. Adivinhar erra dinheiro: número sem
+  // centavos não entra na conta, vai para r.secos, e a tela pede os centavos. Em cupom de verdade (CNPJ, código de barras) nem avisa.
+  const aMao = !/cnpj|cpf|danfe|cupom|extrato (n|\d)|consumidor|\d{7,}/.test(semAcentoMin(texto)), SECO = /[a-zà-ú].*(?:\s|\d[x×*])(?:r\$\s*)?\d{1,4}(?:[.,]\d)?\s*(?:reais)?$/i;
+  const LUGAR = /^(r\.|al\.|av\.|rod\.|(rua|av|avenida|alameda|travessa|rodovia|estrada|praca|bairro|cep|tel|telefone|fone|zap|whatsapp|loja|filial|volumes|pontos|pedido|data|dia|hora)\b|(nota|caixa)\s*:?\s*\d)/;
+  const linhas = String(texto || '').split(/\r?\n/).map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  const DIN = '(\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+[.,]\\d{2})';
+  const QTD = new RegExp('(\\d+(?:[.,]\\d{1,3})?)\\s*(un|und|unid|kg|pct|pc|cx|lt|bd|fr|gf|dz|l|g)?\\s*[x×*]\\s*(?:r\\$\\s*)?' + DIN + '(?:.*?' + DIN + ')?', 'i');
+  const FIM = new RegExp('(?:r\\$\\s*)?' + DIN + '\\s*[a-z*]{0,2}\\s*$', 'i');
+  // 28/12: cupom numera os itens (1, 2, 3... ou 01, 02). Esse número é a ordem, não a quantidade.
+  const ordem = linhas.filter(function (l) { return FIM.test(l); }).map(function (l) { const x = /^(\d{1,3})\s+[a-zà-ú]/i.exec(l); return x ? Number(x[1]) : 0; }).filter(Boolean);
+  const numerado = ordem.length > 2 && ordem.every(function (x, k) { return x === ordem[0] + k; });
+  let pendente = '', deCima = '';
+  linhas.forEach(function (l, i) {
+    const b = semAcentoMin(l);
+    if (!r.data) { const d = /(\d{2})[\/.-](\d{2})[\/.-](\d{4}|\d{2})\b/.exec(l); if (d && Number(d[2]) <= 12) { const a = d[3].length === 2 ? '20' + d[3] : d[3], q = a + '-' + d[2] + '-' + d[1]; if (q <= hoje() && iso(dataDe(q)) === q) r.data = q; } }
+    if (/cnpj|cpf|consumidor|danfe|chave de acesso|protocolo|\btroco\b|cartao|\bpix\b|dinheiro|tribut|forma (de )?pag|qtd\.? ?(total|de) ?(de )?itens|www\.|http|documento auxiliar|codigo descricao|\bcaixa:|operador/.test(b)) return;
+    if (/desconto/.test(b)) { const d = FIM.exec(l); if (d) r.desconto += centavosDoTexto(d[1]); else if (aMao && SECO.test(l)) r.secos.push(l); return; }
+    if (/sub ?total/.test(b)) return;
+    // 28/12: como pagou não é o que comprou. "Total pago" só vale como total quando é o total menos o desconto. "Crédito celular" é compra.
+    if (/^[^a-z]*(valor |total )?(pago|recebido)\b/.test(b)) { const t = FIM.exec(l), v = t ? centavosDoTexto(t[1]) : 0; if (v && r.desconto && v === r.total - r.desconto) r.total = v; return; }
+    if (/economiz|^[^a-z]*(visa |master\w* |elo |hiper\w* |amex )?(credito|debito|voucher|vale (alimentacao|refeicao))\b(?!.*\b(celular|recarga|tim|vivo|claro|oi)\b)/.test(b)) return;
+    // 28/12: "Qtde.:2 Vl. Unit. ... Vl. Total" é item, não o total da nota; e "COLGATE TOTAL 12" é produto.
+    if (/^vl\.? ?total/.test(b)) return;
+    if (/^[^a-z]*(valor )?(total|a pagar)\b/.test(b) && !QTD.test(l)) { const t = FIM.exec(l); if (t) r.total = centavosDoTexto(t[1]); return; }
+    let m = QTD.exec(l) || /qtde?\.?:?\s*(\d+(?:[.,]\d{1,3})?)\s*(?:un:?\s*)?(un|kg|pct|pc|cx|lt|l|g)?.*?unit\.?:?\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+[.,]\d{2}).*?(\d{1,3}(?:\.\d{3})+,\d{2}|\d+[.,]\d{2})?\s*$/i.exec(l);
+    if (m) {
+      const nome = (l.slice(0, m.index).replace(/\(?c[oó]d(igo)?:?\s*\d*\)?/i, '').replace(/^\d{1,3}\s+(?=\S)/, '').trim() || pendente).trim(), q = Number(String(m[1]).replace(',', '.')) || 1, un = centavosDoTexto(m[3]);
+      const c = m[4] ? centavosDoTexto(m[4]) : Math.round(q * un);
+      if (pendente && nome === pendente) ['fora', 'secos'].forEach(function (k) { r[k] = r[k].filter(function (x) { return x !== deCima; }); });
+      if (/[a-z]{2}/i.test(nome) && c) r.itens.push({ nome: nome.replace(/^\d{6,14}\s+/, ''), qtd: q, un: (m[2] || 'un').toLowerCase().replace(/^und?$|^unid$/, 'un'), centavos: c });
+      pendente = ''; return;
+    }
+    m = FIM.exec(l);
+    if (m && /[a-z]{2}/.test(semAcentoMin(l.slice(0, m.index)))) {
+      let nome = l.slice(0, m.index).replace(/r\$\s*$/i, '').trim(), q = 1;
+      const f = /^(\d{1,2})\s*x?\s+(?=[a-zà-ú])/i.exec(nome), g = /\s(\d{1,2})$/.exec(nome);
+      if (f) { q = numerado || f[1][0] === '0' ? 1 : Number(f[1]); nome = nome.slice(f[0].length); } else if (g) { q = Number(g[1]); nome = nome.slice(0, g.index); }
+      r.itens.push({ nome: nome, qtd: q || 1, un: 'un', centavos: centavosDoTexto(m[1]) }); pendente = ''; return;
+    }
+    if (/[a-z]{3}/i.test(l)) { const seco = aMao && !LUGAR.test(b) && SECO.test(l) && !/\s20\d\d$/.test(l); if (seco) r.secos.push(l); else if (!r.loja && i < 3 && !/^\d/.test(l) && !LUGAR.test(b)) r.loja = l; else if (aMao && !LUGAR.test(b)) r.fora.push(l); deCima = l; pendente = l.replace(/\(?c[oó]d(igo)?:?\s*\d*\)?/i, '').trim(); }
+  });
+  return r;
+}
+
+/* ── o que os itens dizem do mês ── */
+function notasValidas() {
+  const vivos = {}; lancamentosVistos().forEach(function (l) { vivos[l.id] = l; });
+  return (Array.isArray(S.config.notas) ? S.config.notas : []).filter(function (x) { return vivos[x.lanc]; }).map(function (x) { return Object.assign({}, x, { data: vivos[x.lanc].data }); });
+}
+function itensEntre(de, ate) {
+  const r = { notas: 0, total: 0, basico: 0, gosto: 0, tipos: [] }, g = {};
+  notasValidas().forEach(function (x) {
+    if (x.data < de || x.data > ate) return;
+    r.notas++;
+    x.itens.forEach(function (i) {
+      const t = tipoPorNome(i.tipo), k = (i.tipo || chaveDoItem(i.nome)) + '|' + i.papel;
+      const y = g[k] || (g[k] = { nome: i.tipo || nomeBonito(i.nome), plural: t ? t[1] : '', papel: i.papel, qtd: 0, kg: 0, centavos: 0 });
+      if (i.un === 'kg') y.kg += i.qtd; else y.qtd += i.qtd;
+      y.centavos += i.centavos; r.total += i.centavos; r[i.papel] += i.centavos;
+    });
+  });
+  r.tipos = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.centavos - a.centavos; });
+  return r;
+}
+/** "001 7891234567890 ARROZ TP1" vira "ARROZ TP1": número de ordem e código de barras não são nome. */
+function semCodigo(s) { return String(s || '').replace(/^\s*(\d{1,3}\s+)?\d{5,14}\s+/, '').replace(/^\d{1,3}\s+(?=[^\d\s])/, '').trim(); }
+function lojaBonita(s) { return String(s || '').replace(/\b(ltda|eireli|epp|me|s\/?a|cia)\b\.?/gi, '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/(^|\s)(?!d[aeo]s?\s|e\s)\S/g, function (x) { return x.toUpperCase(); }).slice(0, 40); }
+function nomeBonito(n) { const t = String(n || '').trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); }
+/** "2 chocolates", "1,2 kg de banana", "1 arroz". */
+function quantosDe(y) {
+  const n = y.nome.toLowerCase();
+  if (y.kg) return y.kg.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' kg' + (y.qtd ? ' e ' + y.qtd.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' un.' : '') + ' de ' + n;
+  return y.qtd.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' ' + (y.qtd > 1 && y.plural ? y.plural : n);
+}
+/** A frase dele: "Em dezembro, 2 chocolates: R$ 31,80". O gosto que mais pesou no mês. */
+function fraseDosItens(de, ate) {
+  const y = itensEntre(de, ate).tipos.filter(function (t) { return t.papel === 'gosto'; })[0];
+  return y ? '<span><i class="m5-l g"></i>Nas notinhas: ' + esc(quantosDe(y)) + ', <b>' + dinheiro(y.centavos) + '</b></span><a href="#/painel" data-acao="nt-ver">ver os itens</a>' : '';
+}
+function cartaoMercado(P) {
+  const m = itensEntre(P.de, P.ate), b = '<button type="button" class="btn contorno m5-foto2" data-acao="nt-abrir">' + rotuloNotinha() + '</button>';
+  const cab = function (dir) { return '<div class="pd-cab"><h2>Mercado, item por item</h2>' + dir + '</div>'; };
+  if (!m.notas) return '<section class="bloco m5-merc vazio" id="m5-merc" aria-label="Mercado, item por item"><div>' + cab('') + '<p class="pd-frase">Guarde a notinha do mercado e veja aqui o que foi básico, o que foi gosto e quanto de cada coisa você levou no mês.</p></div>' + b + '</section>';
+  const col = function (papel, tit) {
+    const l = m.tipos.filter(function (t) { return t.papel === papel; }), max = m.tipos[0].centavos;
+    return '<div class="m5-mc ' + papel + '"><p class="m5-mt"><span><i class="m5-l ' + (papel === 'gosto' ? 'g' : 'c') + '"></i>' + tit + '</span><b>' + dinheiro(m[papel]) + '</b></p>' +
+      (l.length ? l.slice(0, 6).map(function (t) { return '<p class="m5-mi"><span>' + esc(quantosDe(t)) + '</span><b>' + dinheiro(t.centavos) + '</b><i style="width:' + Math.max(1, t.centavos * 100 / max).toFixed(1) + '%"></i></p>'; }).join('') +
+        (l.length > 6 ? '<p class="pd-sub">e mais ' + (l.length - 6) + '</p>' : '') : '<p class="pd-sub">Nada marcado assim.</p>') + '</div>';
+  };
+  return '<section class="bloco m5-merc" id="m5-merc" aria-label="Mercado, item por item">' + cab('<small>' + m.notas + (m.notas === 1 ? ' notinha' : ' notinhas') + ' · ' + dinheiro(m.total) + '</small>') +
+    '<div class="m5-mcs">' + col('gosto', 'Gosto') + col('basico', 'Básico') + '</div>' + b + '</section>';
+}
+
+/* ── a folha ── */
+let nt = null;
+function abrirNotinha() {
+  nt = null;
+  abrirForm('Notinha do mercado',
+    '<div class="nt">' + (!LER_FOTO ? '' : '<label class="btn primario nt-foto">' + icone('camera') + 'Tirar foto ou escolher<input type="file" id="nt-arquivo" accept="image/*"></label>' +
+    '<p class="frase" id="nt-aviso" role="status">A foto vai para a leitura e não fica guardada. Se tiver CPF na nota, dobre essa parte.</p>') +
+    '<label class="campo"><span class="rotulo">' + (LER_FOTO ? 'Ou cole' : 'Cole') + ' o texto da notinha, ou escreva os itens</span>' +
+    '<textarea id="nt-texto" rows="7" placeholder="Arroz 5kg 27,90&#10;2 chocolate 31,80&#10;Detergente 2,49" autocomplete="off"></textarea></label><p class="frase nt-seco" id="nt-seco" role="status" hidden></p>' +
+    '<p class="frase">No iPhone: abra a foto, segure o dedo em cima do texto, toque em Copiar e cole aqui.</p></div>',
+    function () {
+      const texto = document.getElementById('nt-texto').value, r = lerTextoDaNota(texto), av = document.getElementById('nt-seco');
+      // 28/12: avisa uma vez, com o texto ainda na tela. Tocar de novo sem mudar nada segue assim mesmo.
+      if (r.secos.length && av.dataset.visto !== texto) {
+        av.dataset.visto = texto; av.hidden = false;
+        av.textContent = 'Sem centavos, não entra na conta: ' + r.secos.slice(0, 3).map(function (x) { return x.slice(0, 30); }).join(', ') + (r.secos.length > 3 ? ' e mais ' + (r.secos.length - 3) : '') + '. Se for preço, escreva 30,00. Se não for, toque de novo em Ver os itens.';
+        av.scrollIntoView({ block: 'nearest' }); return;
+      }
+      if (!r.itens.length) return oferecerDesfazer('Não achei itens com preço. Um por linha: nome e valor, como 30,00.', null);
+      conferirNotinha(r);
+    }, 'Ver os itens');
+  if (LER_FOTO) document.getElementById('nt-arquivo').addEventListener('change', function () { if (this.files && this.files[0]) lerFotoDaNota(this.files[0]); });
+}
+async function lerFotoDaNota(arquivo) {
+  const av = document.getElementById('nt-aviso'), diz = function (t) { if (av && av.isConnected) av.textContent = t; };
+  if (!window.veroLerNotinha) return diz('Para ler a foto, entre na sua conta. Sem ela, cole o texto ou escreva os itens aqui embaixo.');
+  diz('Lendo a notinha…');
+  try {
+    const img = await createImageBitmap(arquivo), k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const r = await window.veroLerNotinha(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
+    if (!av.isConnected) return;   // a pessoa fechou a folha enquanto lia
+    if (r && Array.isArray(r.itens) && r.itens.length) return conferirNotinha(r);
+    diz({ cota: 'O limite de leituras de hoje acabou. Cole o texto ou escreva os itens aqui embaixo.', ilegivel: 'Não consegui ler esta foto. Tente com mais luz e a nota esticada, ou cole o texto aqui embaixo.' }[r && r.erro] || 'A leitura da foto ainda não está ligada. Cole o texto ou escreva os itens aqui embaixo.');
+  } catch (e) { diz('Não consegui abrir esta foto. Cole o texto ou escreva os itens aqui embaixo.'); }
+}
+function conferirNotinha(r) {
+  const limpos = r.itens.slice(0, 200).map(function (i) {
+    const q = Number(i.qtd), c = Math.round(Number(i.centavos)), nome = semCodigo(i.nome).slice(0, 80), k = classificarItem(nome);
+    return { nome: nome, qtd: q > 0 && q < 1000 ? q : 1, un: i.un === 'kg' ? 'kg' : 'un', centavos: c, tipo: k.tipo, grupo: k.grupo, papel: k.papel, sei: k.sei };
+  }).filter(function (i) { return i.nome && i.centavos > 0 && i.centavos < 10000000; });
+  if (!limpos.length) return oferecerDesfazer('Não achei itens com preço. Um por linha: nome e valor.', null);
+  const soma = limpos.reduce(function (a, i) { return a + i.centavos; }, 0), desc = Math.min(soma, Math.max(0, Math.round(Number(r.desconto)) || 0));
+  nt = { loja: lojaBonita(r.loja), data: /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') && iso(dataDe(r.data)) === r.data && r.data <= hoje() ? r.data : hoje(), fora: (r.secos || []).concat(Array.isArray(r.fora) ? r.fora : []).slice(0, 3), itens: limpos, desconto: desc, impresso: Math.max(0, Math.round(Number(r.total)) || 0), tocou: {} };
+  abrirForm('Confira a notinha', '<div class="nt" id="nt-corpo"></div>', guardarNotinha, 'Guardar');
+  pintarNotinha();
+}
+function totalDaNota() { return nt.impresso || nt.itens.reduce(function (a, i) { return a + i.centavos; }, 0) - nt.desconto; }
+/** O mesmo mercado já lançado à mão (mesmo dia e valor, sem notinha): os itens se juntam a ele, sem contar duas vezes. */
+function lancamentoDaNota() {
+  const t = totalDaNota(), com = {}; (S.config.notas || []).forEach(function (x) { com[x.lanc] = 1; });
+  // 28/12: a farmácia de R$ 50 do mesmo dia não é o mercado de R$ 50 (os itens entravam nela e o mercado sumia).
+  const loja = sinNorm(nt.loja).trim(), serve = function (l) {
+    const nota = sinNorm(l.nota).trim();
+    return ['Mercado', 'Alimentação', 'Outros', 'Sem categoria'].indexOf(categoriaDaLinha(l)) >= 0 || /mercad|compra|feira/.test(nota) || (!!loja && !!nota && (loja.includes(nota) || nota.includes(loja)));
+  };
+  return S.lancamentos.find(function (l) { return l.tipo === 'saida' && l.data === nt.data && l.centavos === t && !l.conta && !l.emprestimo && !com[l.id] && daVista(l) && serve(l); });
+}
+function pintarNotinha() {
+  const cx = document.getElementById('nt-corpo'); if (!cx || !nt) return;
+  const s = { basico: 0, gosto: 0 }; nt.itens.forEach(function (i) { s[i.papel] += i.centavos; });
+  const soma = s.basico + s.gosto, t = totalDaNota(), dif = nt.impresso ? nt.impresso - (soma - nt.desconto) : 0, ja = lancamentoDaNota();
+  cx.innerHTML = '<p class="nt-loja"><b>' + esc(nt.loja || 'Mercado') + '</b><span>' + esc(rotuloDoDia(nt.data)) + ' · ' + nt.itens.length + (nt.itens.length === 1 ? ' item' : ' itens') + '</span></p>' +
+    '<div class="nt-dois"><div><span><i class="m5-l c"></i>Básico</span><b>' + dinheiro(s.basico) + '</b></div><div><span><i class="m5-l g"></i>Gosto</span><b>' + dinheiro(s.gosto) + '</b></div></div>' +
+    '<div class="nt-barra" aria-hidden="true"><i style="width:' + (soma ? s.basico * 100 / soma : 0).toFixed(1) + '%"></i><i class="g" style="width:' + (soma ? s.gosto * 100 / soma : 0).toFixed(1) + '%"></i></div>' +
+    '<p class="frase nt-bate">' + (nt.desconto ? 'Desconto de ' + dinheiro(nt.desconto) + '. ' : '') + (!nt.impresso ? 'Sem o total impresso para conferir: vale a soma dos itens.' : Math.abs(dif) <= 2 ? 'A soma bate com o total da nota.' : 'A nota diz ' + dinheiro(nt.impresso) + ': ' + (dif > 0 ? 'faltam ' : 'sobram ') + dinheiro(Math.abs(dif)) + ' nos itens. Vale o total da nota.') +
+      (ja ? ' Você já lançou este mercado: os itens entram nele.' : '') + (nt.fora && nt.fora.length ? ' Sem preço, ficou de fora: ' + esc(nt.fora.join(', ').slice(0, 90)) + '.' : '') + '</p>' +
+    '<div class="nt-lista">' + nt.itens.map(function (i, k) {
+      const bt = function (p, r) { return '<button type="button" data-acao="nt-papel" data-ref="' + k + '|' + p + '" aria-pressed="' + (i.papel === p) + '">' + r + '</button>'; };
+      return '<div class="nt-i"><span class="nt-n"><b>' + esc(i.tipo || nomeBonito(i.nome)) + '</b><small>' + (i.qtd !== 1 || i.un === 'kg' ? i.qtd.toLocaleString('pt-BR') + ' ' + i.un + ' · ' : '') + esc(i.tipo ? i.nome.toLowerCase() : 'não conheço, confira') + '</small></span><b class="nt-v">' + dinheiro(i.centavos) + '</b>' +
+        '<span class="nt-seg" role="group" aria-label="' + esc(i.nome) + '">' + bt('basico', 'Básico') + bt('gosto', 'Gosto') + '</span></div>';
+    }).join('') + '</div>' + avisoAparelho('os itens da notinha ficam neste aparelho; o valor do mercado vai para a casa');
+  document.getElementById('form-ok').textContent = 'Guardar ' + dinheiro(t);
+}
+function mudarPapel(ref) {
+  const p = String(ref).split('|'), i = nt && nt.itens[Number(p[0])]; if (!i) return;
+  const era = i.papel; if (era === p[1]) return;
+  // a mesma coisa, duas vezes na nota, muda junto
+  const k = chaveDoItem(i.nome); nt.itens.forEach(function (x) { if (chaveDoItem(x.nome) === k) x.papel = p[1]; });
+  nt.tocou[k] = p[1]; pintarNotinha();
+}
+function guardarNotinha() {
+  if (!nt || !nt.itens.length) return;
+  const t = totalDaNota(); if (!(t > 0)) return;
+  const antes = JSON.stringify({ n: S.config.notas || [], e: S.config.notaEscolhas || {} }), gosto = nt.itens.reduce(function (a, i) { return a + (i.papel === 'gosto' ? i.centavos : 0); }, 0), soma = nt.itens.reduce(function (a, i) { return a + i.centavos; }, 0);
+  const ja = lancamentoDaNota(); let l = ja;
+  if (!ja) {
+    l = { id: id(), tipo: 'saida', centavos: t, data: nt.data, nota: nt.loja || 'Mercado', categoria: 'Mercado', natureza: gosto * 2 > soma ? 'emocao' : 'necessario', ocasiao: '', conta: null, emprestimo: null, em: Date.now(), vaga: minhaVaga() };
+    S.lancamentos.push(l); lancouAgora = l.id;
+  }
+  S.config.notas = (S.config.notas || []).concat({ id: id(), lanc: l.id, loja: nt.loja, total: t, itens: nt.itens.map(function (i) { return { nome: i.nome, qtd: i.qtd, un: i.un, centavos: i.centavos, tipo: i.tipo, papel: i.papel }; }) });
+  S.config.notaEscolhas = Object.assign({}, S.config.notaEscolhas, nt.tocou);
+  nt = null; guardar(); fecharFolhas(); desenhar();
+  oferecerDesfazer(ja ? 'Itens guardados no mercado de ' + dinheiro(t) : 'Mercado de ' + dinheiro(t) + ' guardado', function () {
+    const a = JSON.parse(antes); S.config.notas = a.n; S.config.notaEscolhas = a.e;
+    if (!ja) S.lancamentos = S.lancamentos.filter(function (x) { return x.id !== l.id; });
+    guardar(); desenhar();
+  });
+}
+
 /* ── v103 · O PAINEL COMPLETO (20/12 17h04, escolha dele entre três: "2") ─────────────────────────────────────────
    O desenho aprovado: casa/_referencias/aprovadas/2026-12-20-painel-2. Cinco blocos numa tela do PC: o livre com a linha
    do mês; quanto pode gastar por dia; as contas que vêm; para onde foi; quanto sobrou mês a mês. Embaixo continua o que
@@ -3333,7 +3773,7 @@ function pdContas(n) {
   const h = hoje(), x = [];
   contasAtrasadas().forEach(function (a) { x.push([a.conta.nome, a.venc.slice(0, 7) === h.slice(0, 7) ? 'venceu dia ' + diaDe(a.venc) : 'venceu ' + porExtensoData(a.venc), a.centavos, 'pd-venceu']); });
   contasDoCiclo().forEach(function (c) { x.push([c.c.nome, c.venc === h ? 'hoje' : c.venc < h ? 'venceu dia ' + diaDe(c.venc) : c.venc === dataMais(1) ? 'amanhã' : 'dia ' + diaDe(c.venc), c.centavos, c.venc < h ? 'pd-venceu' : '']); });
-  abertos('peguei').forEach(function (e) { if (!e.prometida || e.prometida <= n.ciclo.ate) x.push(['Devolver a ' + e.pessoa, e.prometida ? 'dia ' + diaDe(e.prometida) : '', falta(e), '']); });
+  abertos('peguei').forEach(function (e) { if (!e.prometida || e.prometida <= n.ciclo.ate) x.push(['Devolver a ' + e.pessoa, !e.prometida ? '' : e.prometida < h ? 'venceu ' + (e.prometida.slice(0, 7) === h.slice(0, 7) ? 'dia ' + diaDe(e.prometida) : porExtensoData(e.prometida)) : e.prometida === h ? 'hoje' : 'dia ' + diaDe(e.prometida), falta(e), e.prometida && e.prometida < h ? 'pd-venceu' : '']); });
   const total = n.contasFalta + n.euDevo;
   const corpo = x.length ? pdLista(x.slice(0, 3).map(function (l) { return pdLinha(l[0], l[1], l[2], l[3]); }), x.length > 3 ? '<a class="pd-mais" href="#/contas">e mais ' + (x.length - 3) + ' em Contas</a>' : '')
     : '<p class="pd-vazio">Nenhuma conta a pagar ' + ateOFimDoPeriodo() + '.</p>';
@@ -3403,6 +3843,7 @@ function pdLargura(t, forte) {
 function pdNomeCurto(t) {
   const ps = String(t).trim().split(/\s+/); let o = ps[0];
   for (let i = 1; i < ps.length && (o + ' ' + ps[i]).length <= 16; i++) o += ' ' + ps[i];
+  o = o.replace(/(\s+(de|do|da|dos|das|e|em|no|na|com|para))+$/i, '');
   return o.length > 16 ? o.slice(0, 15) + '…' : o;
 }
 function pdTexto(x, y, t, ancora, classe) { return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + (ancora || 'middle') + '"' + (classe ? ' class="' + classe + '"' : '') + '>' + esc(t) + '</text>'; }
@@ -3479,7 +3920,7 @@ function pdBarrasDoDia() {
   const cx = document.getElementById('pd-g2'); if (!cx) return;
   const bs = JSON.parse(cx.dataset.barras), linha = Number(cx.dataset.linha), w = cx.clientWidth, h = cx.clientHeight; if (!w || !h || !bs.length) return;
   // um dia fora da curva (a compra grande) não pode achatar os outros: a barra dele vai até o topo, cortada, com o valor escrito
-  const vs = bs.map(function (b) { return b.v; }).sort(function (a, b) { return b - a; }), base = Math.max(linha * 1.25, vs[1] || 0, 1), corta = vs[0] > base * 2.2 && bs.length > 2;
+  const vs = bs.map(function (b) { return b.v; }).sort(function (a, b) { return b - a; }), base = Math.max(linha * 1.25, vs[1] || 0, 1), corta = vs[0] > base * 2.2 && bs.length > 2 && (linha > 0 || vs[1] > 0);
   const max = corta ? base * 1.45 : Math.max(linha * 1.25, vs[0], 1), p = w / bs.length, lb = Math.min(16, Math.max(3, p - (bs.length > 20 ? 4 : 5))), t = corta ? 16 : 3, y = function (v) { return t + (h - 20 - t) * (1 - Math.min(v, max) / max); };
   const acima = linha || (vs.reduce(function (a, b) { return a + b; }, 0) / bs.length);
   let o = '<svg width="' + w + '" height="' + h + '" aria-hidden="true">'; const marcas = [];
@@ -3523,7 +3964,7 @@ function pdBalao(cx, texto) {
   const dica = cx.querySelector('.pv-dica');
   const mostra = function (ev) {
     if (!cx._ponto) return; const r = cx.getBoundingClientRect(), q = cx._ponto(ev.clientX - r.left), mira = cx.querySelector('.pd-mira');
-    dica.innerHTML = texto(q.i); dica.classList.add('on');
+    dica.innerHTML = texto(q.i); dica.classList.add('on'); cx._aberto = q.i;
     if (mira) { mira.setAttribute('x1', q.x); mira.setAttribute('x2', q.x); mira.setAttribute('opacity', '1'); }
     const l = dica.offsetWidth, meio = q.x > r.width / 2;
     dica.style.right = 'auto'; dica.style.left = Math.max(0, Math.min(r.width - l, meio ? q.x - l - 14 : q.x + 14)) + 'px'; dica.style.top = '0px';
@@ -3531,7 +3972,7 @@ function pdBalao(cx, texto) {
   const some = function () { dica.classList.remove('on'); const m = cx.querySelector('.pd-mira'); if (m) m.setAttribute('opacity', '0'); };
   cx.addEventListener('pointermove', function (ev) { if (ev.pointerType === 'mouse') mostra(ev); });
   cx.addEventListener('pointerleave', function (ev) { if (ev.pointerType === 'mouse') some(); });
-  cx.addEventListener('click', function (ev) { if (ev.pointerType === 'mouse') return; if (dica.classList.contains('on')) some(); else mostra(ev); });
+  cx.addEventListener('click', function (ev) { if (ev.pointerType === 'mouse') return; const q = cx._ponto && cx._ponto(ev.clientX - cx.getBoundingClientRect().left); if (dica.classList.contains('on') && q && q.i === cx._aberto) some(); else mostra(ev); });
 }
 function ligarPainel103() {
   desenharGraficosDoPainel();
@@ -3684,10 +4125,9 @@ function telaPainel(n) {
   pdSerie = serieDoPainel(P, doCalc, n, p);
   pdSerie.hoje = pdSerie.iHoje >= 0 && pdSerie.ds[pdSerie.iHoje] === hoje();
   pdSerie.fim = p.tem && unsReais(p.fecha) ? (p.fecha > 0 ? 'sobra ' : 'falta ') + semCentavos(unsReais(p.fecha)) : '';
-  const num = doCalc ? n.livre : C.sobrou, rot = !doCalc ? rotuloDoHeroi(P, atual) : n.livre >= 0 ? 'Livre ' + ateOFimDoPeriodo() : 'Falta para empatar ' + oPeriodo() + (vai ? ', já com as contas' : '');
+  const num = doCalc ? n.livre : C.sobrou, rot = !doCalc ? rotuloDoHeroi(P, atual) : n.livre >= 0 ? 'Livre ' + ateOFimDoPeriodo() : 'Falta para empatar ' + oPeriodo();
   const menos = !doCalc && num < 0 ? '−' : '';
-  const heroi = '<div class="pd-cima"><section class="bloco he pd-he" aria-label="' + esc(rot) + '"><span class="rotulo">' + esc(rot) + '</span>' +
-      '<div class="numero-grande pd-num' + (Math.abs(num) >= 100000000 ? ' longo' : '') + '" data-centavos="' + num + '">' + menos + numeroGrande(Math.abs(num)) + '</div>' +
+  const heroi = '<div class="pd-cima"><section class="bloco he pd-he" aria-label="' + esc(rot) + '">' + contaDoPainel(C, n, doCalc, vai, rot, num, menos) +
       '<p class="pd-frase">' + (doCalc ? frasePrevisao(n, p) : comp) + '</p>' +
       '<div class="pd-graf" id="pd-g1" role="img" aria-label="' + (doCalc ? 'O dinheiro do período, dia a dia, e a previsão até o fim' : 'Entrou menos saiu, somado dia a dia') + '"><div class="pd-svg"></div><div class="pv-dica" role="status" aria-live="polite"></div></div></section>' +
       pdPorDia(P, doCalc, n) + '</div>' +
@@ -3730,10 +4170,10 @@ function telaPainel(n) {
 
   // ── 3. tudo do período, dia a dia ──
   const ano = P.ate.slice(0, 4), semCat = lancamentosVistos().filter(function (l) {
-    return l.tipo === 'saida' && l.data.slice(0, 4) === ano && categoriaDaLinha(l) === 'Sem categoria';
-  }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+    return l.tipo === 'saida' && (l.data.slice(0, 4) === ano || (l.data >= P.de && l.data <= P.ate)) && categoriaDaLinha(l) === 'Sem categoria';
+  }).sort(function (a, b) { return a.data < b.data ? 1 : -1; }), quando = semCat.some(function (l) { return l.data.slice(0, 4) !== ano; }) ? 'Neste período' : 'Em ' + ano;
   const aviso = semCat.length && !buscaTexto.trim() ? '<button type="button" class="pv-aviso-cat" data-acao="editar" data-ref="' + esc(semCat[0].id) + '">' +
-    '<span>' + (semCat.length === 1 ? 'Em ' + ano + ' falta categoria em 1 lançamento: ' : 'Em ' + ano + ' faltam categorias em ' + semCat.length + ' lançamentos. O mais novo: ') +
+    '<span>' + (semCat.length === 1 ? quando + ' falta categoria em 1 lançamento: ' : quando + ' faltam categorias em ' + semCat.length + ' lançamentos. O mais novo: ') +
     '<b>"' + esc(String(semCat[0].nota || 'sem nome').trim()) + '", ' + porExtensoData(semCat[0].data) + ', ' + semQuebra(dinheiro(semCat[0].centavos)) + '</b></span><span class="pv-aviso-ir">Pôr categoria ›</span></button>' : '';
   const titLanc = 'Tudo ' + (pnPeriodo === 'mes' ? 'de ' + nomeDoMesComAno(mesDe(P.de)) : pnPeriodo === 'ano' ? 'de ' + P.nome
     : pnPeriodo === 'ciclo' ? (atual ? 'desde o salário' : 'de ' + P.nome) : pnPeriodo === 'semana' ? (atual ? 'desta semana' : 'de ' + P.nome) : P.nome.charAt(0).toLowerCase() + P.nome.slice(1)) + ', linha a linha';
@@ -3741,7 +4181,7 @@ function telaPainel(n) {
     '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar em todo o histórico" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
     aviso + '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
 
-  return '<div class="pn pv pv87 pd"><div class="pd-olhada">' + topo + heroi + '</div>' + ateHoje + '<div class="pv-meio">' + onde + cartaoEntrouPainel(P, doCalc, n) + '</div>' + passosPainel(P) + lanc + '</div>';
+  return '<div class="pn pv pv87 pd"><div class="pd-olhada">' + topo + heroi + '</div>' + cartaoMercado(P) + ateHoje + '<div class="pv-meio">' + onde + cartaoEntrouPainel(P, doCalc, n) + '</div>' + passosPainel(P) + lanc + '</div>';
 }
 
 /* v52, 16/11: as METAS (lente Richard Thaler, contabilidade mental: cada caixinha com o seu teto).
@@ -3908,8 +4348,8 @@ function abrirMeta(ref) {
     }, m ? 'Salvar' : 'Criar meta');
   if (m) {
     document.getElementById('mt-nome').value = m.nome;
-    document.getElementById('mt-valor').value = (m.centavos / 100).toFixed(2);
-    if (m.tipo === 'juntar' && m.guardado) document.getElementById('mt-guardado').value = (m.guardado / 100).toFixed(2);
+    document.getElementById('mt-valor').value = (m.centavos / 100).toFixed(2).replace('.', ',');
+    if (m.tipo === 'juntar' && m.guardado) document.getElementById('mt-guardado').value = (m.guardado / 100).toFixed(2).replace('.', ',');
   }
 }
 function guardeiNaMeta(id) {
@@ -4028,8 +4468,8 @@ function telaContas(n) {
       titulo: tituloEditavel('editar-conta', c.id, esc(c.nome)),
       sub: quitada ? (pago && papel !== 'outro' ? 'Pago em ' + porExtensoData(pago.data) : 'Pago')
         : prefixoDoRepete(c, mes) + (papel === 'tudo' && pago ? 'Falta a parte de ' + nomeOutro(c)
-        : atrasada ? 'Venceu dia ' + c.dia
-        : faltam === 0 ? 'Vence hoje' : faltam === 1 ? 'Vence amanhã' : 'Vence dia ' + c.dia + ' · em ' + faltam + ' dias'),
+        : atrasada ? 'Venceu dia ' + Number(venc.slice(8))
+        : faltam === 0 ? 'Vence hoje' : faltam === 1 ? 'Vence amanhã' : 'Vence dia ' + Number(venc.slice(8)) + ' · em ' + faltam + ' dias'),
       extra: (quitada ? '' : linhaDivisao(c, mes)) + marcaAparelho(c),
       acaoDireita: papel === 'outro' ? botao('outro-pagou', c.id + '|' + mes, quitada ? 'Desfazer' : 'Paguei', quitada)
         : papel === 'tudo' && pago && !quitada && vagaDoOutro(c) ? botao('outro-pagou', c.id + '|' + mes, 'Paguei')
@@ -4066,7 +4506,7 @@ function telaContas(n) {
     const dd = diasEntre(h, prox.venc);
     proxHtml = '<section class="bloco c-prox so-pc"><span class="rotulo">Próxima a vencer</span>' +
       '<div class="c-prox-linha"><b>' + esc(prox.c.nome) + '</b><b>' + dinheiro(prox.centavos) + '</b></div>' +
-      '<small>' + (dd < 0 ? 'Venceu há ' + quantosDias(-dd) : dd === 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + quantosDias(dd) + ' · dia ' + prox.c.dia) + '</small>' +
+      '<small>' + (dd < 0 ? 'Venceu há ' + quantosDias(-dd) : dd === 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + quantosDias(dd) + ' · dia ' + Number(prox.venc.slice(8))) + '</small>' +
       '<button class="btn contorno" data-acao="' + acaoDePagar(prox.c, prox.mes) + '" data-ref="' + esc(refDePagar(prox.c, prox.mes)) + '">Paguei ' + esc(prox.c.nome) + '</button></section>';
   }
   // v81 (L1.7): "Falta pagar" é o MESMO número no Início e aqui (n.contasFalta, do calc). O que a pessoa
@@ -4163,7 +4603,7 @@ function naVista(v, fn) {
 }
 /** O acerto do casal no mês: quanto cada um devia das contas divididas e quanto pagou. */
 function acertoDoCasal(mes) {
-  const pessoas = {}, ordem = [];
+  const pessoas = {}, ordem = [], pares = {};
   const p = function (k, nome) { if (!pessoas[k]) { pessoas[k] = { nome: nome, parte: 0, pagou: 0 }; ordem.push(k); } return pessoas[k]; };
   let n = 0, total = 0;
   S.contas.forEach(function (c) {
@@ -4174,14 +4614,23 @@ function acertoDoCasal(mes) {
     d.parte += c.centavos; o.parte += c.total - c.centavos;
     if (c.pagos && c.pagos[mes]) d.pagou += c.pagos[mes].centavos;
     if (outroJaPagou(c, mes)) o.pagou += c.total - c.centavos;
+    // 28/12: o acerto é entre as duas pessoas que dividem a conta; com três na casa, ele apontava a pessoa errada.
+    const par = pares[[kd, ko].sort().join('|')] = pares[[kd, ko].sort().join('|')] || {};
+    [[kd, d.nome, c.centavos, c.pagos && c.pagos[mes] ? c.pagos[mes].centavos : 0], [ko, o.nome, c.total - c.centavos, outroJaPagou(c, mes) ? c.total - c.centavos : 0]].forEach(function (x) {
+      const q = par[x[0]] = par[x[0]] || { nome: x[1], parte: 0, pagou: 0 };
+      q.parte += x[2]; q.pagou += x[3];
+    });
   });
   const lista = ordem.map(function (k) { return pessoas[k]; });
   // Quem pagou além da sua parte tem a receber; a diferença é o acerto.
-  const credor = lista.find(function (x) { return x.pagou > x.parte; });
-  const devedor = credor ? lista.find(function (x) { return x !== credor; }) : null;
-  const acerto = credor && devedor ? Math.min(credor.pagou - credor.parte, Math.max(0, devedor.parte - devedor.pagou)) : 0;
+  const acertos = Object.keys(pares).map(function (k) {
+    const dois = Object.keys(pares[k]).map(function (j) { return pares[k][j]; });
+    const credor = dois.find(function (x) { return x.pagou > x.parte; }), devedor = credor ? dois.find(function (x) { return x !== credor; }) : null;
+    return { credor: credor ? credor.nome : '', devedor: devedor ? devedor.nome : '', acerto: credor && devedor ? Math.min(credor.pagou - credor.parte, Math.max(0, devedor.parte - devedor.pagou)) : 0 };
+  }).filter(function (x) { return x.acerto > 0; }).sort(function (a, b) { return b.acerto - a.acerto; });
+  const maior = acertos[0] || { credor: '', devedor: '', acerto: 0 };
   const falta = lista.reduce(function (a, x) { return a + Math.max(0, x.parte - x.pagou); }, 0);
-  return { contas: n, total: total, pessoas: lista, acerto: acerto, credor: credor && acerto ? credor.nome : '', devedor: devedor && acerto ? devedor.nome : '', falta: falta };
+  return { contas: n, total: total, pessoas: lista, acertos: acertos, acerto: maior.acerto, credor: maior.credor, devedor: maior.devedor, falta: falta };
 }
 function telaCasa(n, corpo) {
   const mes = mesDe(hoje()), de = mes + '-01', h = hoje();
@@ -4199,7 +4648,7 @@ function telaCasa(n, corpo) {
         return '<div class="ca-pessoa"><span class="pv-sigla">' + esc(siglaDe(x.nome)) + '</span><span class="ca-nome"><b>' + esc(x.nome) + '</b><small>parte ' + dinheiro(x.parte) + '</small></span>' +
           '<span class="pv-num"><small>Pagou</small><b>' + dinheiro(x.pagou) + '</b></span></div>';
       }).join('') +
-      '<p class="ca-acerto">' + (a.acerto ? '<b>' + esc(a.devedor) + '</b> acerta <b>' + dinheiro(a.acerto) + '</b> com <b>' + esc(a.credor) + '</b>.'
+      '<p class="ca-acerto">' + (a.acerto ? a.acertos.map(function (x) { return '<b>' + esc(x.devedor) + '</b> acerta <b>' + dinheiro(x.acerto) + '</b> com <b>' + esc(x.credor) + '</b>.'; }).join('<br>')
         : a.falta ? 'Ninguém deve ao outro. Ainda falta pagar <b>' + dinheiro(a.falta) + '</b> das contas divididas.' : 'Contas divididas em dia. Ninguém deve ao outro.') + '</p>'
       : '<p class="frase">Nenhuma conta dividida este mês. Ao cadastrar uma conta, marque "dividir" para ela aparecer aqui.</p>') + '</section>';
   // (c) quem é da casa: cada carteira, com o resumoEntre da vista dela
@@ -4458,8 +4907,8 @@ function definirRecebe(t, x) {
   if (t === 'dia') { S.config.recebe = 'dia'; ciclo({ ligado: false }); }
   else if (t === 'semana') { S.config.recebe = 'semana'; ciclo({ ligado: true, tipo: 'semanal', semana: Math.min(6, Math.max(0, Number(x.semana) || 0)) }); }
   else if (t === 'quinzena') {
-    const a = Math.min(28, x.dia || 5), b = Math.min(31, x.dia2 || 20);
-    S.config.recebe = 'quinzena'; ciclo({ ligado: true, tipo: 'quinzenal', dias: a === b ? [a, Math.min(28, a + 15)] : [Math.min(a, b), Math.max(a, b)] });
+    const a = Math.min(31, x.dia || 5), b = Math.min(31, x.dia2 || 20);   // 28/12: 30 e 31 valem (cicloDe já encurta no mês curto)
+    S.config.recebe = 'quinzena'; ciclo({ ligado: true, tipo: 'quinzenal', dias: a === b ? (a > 15 ? [a - 15, a] : [a, a + 15]) : [Math.min(a, b), Math.max(a, b)] });
   }
   else if (t === 'mes-dia') { S.config.recebe = 'mes'; ciclo({ ligado: true, tipo: 'dia', dia: Math.min(31, Math.max(1, x.dia || 5)) }); }
   else if (t === 'mes-quinto') { S.config.recebe = 'mes'; ciclo({ ligado: true, tipo: 'quinto-util' }); }
@@ -4924,6 +5373,7 @@ function pintarAtalhos(novo) {
 function usarAtalho(i) {
   const g = gastosFrequentes()[Number(i)];
   if (!g) return;
+  tipoFolha = 'saida'; tipoPelaFrase = false;   // 28/12: na folha em "Entrou", o almoço virava entrada
   digitos = String(g.centavos);
   valorDaFrase = false;
   document.getElementById('lancar-nota').value = g.nota;
@@ -5504,15 +5954,21 @@ function campoTexto(nome, rotulo, extra) {
 }
 function campoValor(nome, rotulo) {
   return '<label class="campo"><span class="rotulo">' + rotulo + '</span>' +
-    '<input type="number" id="' + nome + '" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></label>';
+    '<input type="text" id="' + nome + '" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0,00"></label>';
 }
 function campoData(nome, rotulo, valor) {
   return '<label class="campo"><span class="rotulo">' + rotulo + '</span>' +
     '<input type="date" id="' + nome + '" value="' + (valor || '') + '"></label>';
 }
+/** 28/12: "1.500", "1.500,00", "1500", "1500,5" e "R$ 12.50" viram centavos. Vazio ou texto estranho: NaN. */
+function centavosDigitados(texto) {
+  let v = String(texto || '').replace(/R\$|\s/g, '');
+  if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, '');
+  return /^(\d+\.?\d*|\.\d+)$/.test(v) ? Math.round(Number(v) * 100) : NaN;
+}
 function lerValor(nome) {
-  const v = document.getElementById(nome).value.replace(',', '.');
-  const c = Math.round(Number(v || 0) * 100);
+  const c = centavosDigitados(document.getElementById(nome).value);
   // Valor negativo ou de R$ 1.000.000 para cima o banco recusa, e a linha sumia da tela.
   return c > 0 && c <= 99999999 ? c : 0;
 }
@@ -5708,13 +6164,13 @@ function editarConta(ref) {
       if (!atual) { fecharFolhas(); desenhar(); return; }
       const antes = JSON.stringify(S);
       atual.nome = nome; atual.dia = dia; atual.vaga = lerDono('c-dono', atual.vaga);
-      aplicarRepete(atual, lerRepete());   // v82: a conta já sincronizada continua indo como era; o novo fica aqui
+      aplicarRepete(atual, lerRepete(atual));   // v82: a conta já sincronizada continua indo como era; o novo fica aqui
       aplicarDivisao(atual, div);
       guardar(); fecharFolhas(); desenhar();
       oferecerDesfazer('Conta corrigida', reporDe(antes));
     });
   document.getElementById('c-nome').value = c.nome;
-  document.getElementById('c-valor').value = ((eDividida(c) ? c.total : c.centavos) / 100).toFixed(2);
+  document.getElementById('c-valor').value = ((eDividida(c) ? c.total : c.centavos) / 100).toFixed(2).replace('.', ',');
   document.getElementById('c-dia').value = c.dia;
   ligarRepete();
   ligarDivisao(c);
@@ -5768,7 +6224,7 @@ function editarEmprestimo(ref) {
       oferecerDesfazer('Empréstimo corrigido', reporDe(antes));
     });
   document.getElementById('e-pessoa').value = e.pessoa;
-  document.getElementById('e-valor').value = (e.centavos / 100).toFixed(2);
+  document.getElementById('e-valor').value = (e.centavos / 100).toFixed(2).replace('.', ',');
 }
 
 function comDesfazer(texto, acao) {
@@ -5926,7 +6382,7 @@ function pagarConta(alvo) {
       });
     });
   // o campo abre com o valor habitual, para "Paguei" ser mesmo um toque
-  document.getElementById('p-valor').value = (centavosDe(c) / 100).toFixed(2);
+  document.getElementById('p-valor').value = (centavosDe(c) / 100).toFixed(2).replace('.', ',');
 }
 
 /** Já foi resolvida fora do app, ou não era devida: some sem mexer no dinheiro. */
@@ -6065,6 +6521,8 @@ function juntarCopia(d) {
     agenda: [['data', 'hora', 'titulo'], function (a) { return ehData(a.data) && typeof a.titulo === 'string' && !!a.titulo && textos(a, ['hora', 'repete']); }]
   };
   let n = 0;
+  const cartoesDaqui = {};
+  carteirasAqui().forEach(function (k) { cartoesDaqui[k.id] = 1; });
   Object.keys(regras).forEach(function (t) {
     const aqui = {};
     S[t].forEach(function (x) { aqui[x.id] = x; });
@@ -6072,6 +6530,8 @@ function juntarCopia(d) {
       if (!objeto(x) || !ehId(x.id) || (x.vaga && !ehId(x.vaga)) || !regras[t][1](x)) { restauro.fora++; return; }
       if (aqui[x.id]) {
         if (regras[t][0].some(function (c) { return (aqui[x.id][c] || '') !== (x[c] || ''); })) restauro.diferentes++;
+        // 28/12: o banco não guarda em qual cartão foi. Se o cartão está vindo desta cópia, a marca vem junto
+        if (t === 'lancamentos' && ehId(x.cart) && !aqui[x.id].cart && !cartoesDaqui[x.cart]) { aqui[x.id].cart = x.cart; n++; }
         return;
       }
       aqui[x.id] = x; S[t].push(x); n++;
@@ -6080,6 +6540,30 @@ function juntarCopia(d) {
   for (const c of Array.isArray(d.categorias) ? d.categorias : []) {
     if (typeof c === 'string' && c && !S.categorias.includes(c)) S.categorias.push(c);
   }
+  /* 28/12: a cópia levava estas listas, mas a volta as deixava de fora sem avisar (e elas só existem neste aparelho). */
+  const daqui = objeto(d.config) ? d.config : {};
+  const listas = {
+    carteirasAqui: function (k) { return typeof k.nome === 'string' && !!k.nome && !!TIPO_CARTEIRA[k.tipo] && Number.isInteger(k.saldo || 0) && textos(k, ['desde']); },
+    transferencias: function (t) { return inteiro(t.centavos) && ehData(t.data) && (!t.de || ehId(t.de)) && (!t.para || ehId(t.para)) && !!(t.de || t.para); },
+    notas: function (x) { return ehId(x.lanc) && textos(x, ['loja']) && Array.isArray(x.itens) && x.itens.every(function (i) { return objeto(i) && typeof i.nome === 'string' && Number.isInteger(i.centavos) && Number.isFinite(i.qtd) && textos(i, ['un', 'tipo', 'papel']); }); },
+    metasLista: function (m) { return typeof m.nome === 'string' && !!m.nome && inteiro(m.centavos) && textos(m, ['tipo']); }
+  };
+  Object.keys(listas).forEach(function (t) {
+    if (!Array.isArray(daqui[t])) return;
+    const tem = Array.isArray(S.config[t]) ? S.config[t] : [], ids = {};
+    tem.forEach(function (x) { ids[x.id] = 1; });
+    const novos = daqui[t].filter(function (x) {
+      if (!objeto(x) || !ehId(x.id) || !listas[t](x)) { restauro.fora++; return false; }
+      return !ids[x.id] && (ids[x.id] = 1);
+    });
+    if (novos.length) { S.config[t] = tem.concat(novos); n += novos.length; }
+  });
+  const apagados = S.config.cartoesApagados || [];
+  const maisApagados = (Array.isArray(daqui.cartoesApagados) ? daqui.cartoesApagados : []).filter(function (x) { return ehId(x) && !carteiraAqui(x) && apagados.indexOf(x) < 0; });
+  if (maisApagados.length) S.config.cartoesApagados = apagados.concat(maisApagados);
+  const escolhas = objeto(daqui.notaEscolhas) ? daqui.notaEscolhas : {}, vindas = {};
+  Object.keys(escolhas).forEach(function (k) { if (escolhas[k] === 'basico' || escolhas[k] === 'gosto') vindas[k] = escolhas[k]; });
+  if (Object.keys(vindas).length) S.config.notaEscolhas = Object.assign(vindas, S.config.notaEscolhas);
   return n;
 }
 
@@ -6096,10 +6580,14 @@ function restaurarCopia() {
       try { n = juntarCopia(JSON.parse(texto)); } catch (e) { n = null; }
       if (n === null) return oferecerDesfazer('Esse arquivo não é uma cópia do Vero. Use o .json.', null);
       guardar(); desenhar();
+      const volta = n ? reporDe(antes) : null, cfg = JSON.parse(antes).config || {};
       // v77: "já estava aqui" só quando está mesmo igual
       const extra = (restauro.diferentes ? '. ' + restauro.diferentes + (restauro.diferentes === 1 ? ' está diferente: ficou o daqui' : ' estão diferentes: ficaram os daqui') : '') +
         (restauro.fora ? '. ' + restauro.fora + (restauro.fora === 1 ? ' não deu para ler' : ' não deram para ler') : '');
-      oferecerDesfazer((n ? n + (n === 1 ? ' registro restaurado' : ' registros restaurados') : extra ? 'Nenhum registro novo' : 'Tudo dessa cópia já estava aqui') + extra, n ? reporDe(antes) : null);
+      oferecerDesfazer((n ? n + (n === 1 ? ' registro restaurado' : ' registros restaurados') : extra ? 'Nenhum registro novo' : 'Tudo dessa cópia já estava aqui') + extra, volta && function () {
+        ['carteirasAqui', 'transferencias', 'notas', 'metasLista', 'cartoesApagados', 'notaEscolhas'].forEach(function (t) { if (cfg[t] === undefined) delete S.config[t]; else S.config[t] = cfg[t]; });
+        volta();
+      });
     });
   });
   campo.click();
@@ -6210,9 +6698,9 @@ document.getElementById('teclado').addEventListener('click', function (ev) {
     try { if (navigator.vibrate) navigator.vibrate(10); } catch (e2) {}
   }
   document.addEventListener('pointerdown', function (ev) {
-    fecharLupa();
+    fecharLupa(); segurou = false;
     // v63: segurar o dedo num dia do calendário liga o "Somar dias" e marca esse dia.
-    const dia = ev.target.closest && ev.target.closest('.mes-cal .cal [data-acao="dia-abrir"]');
+    const dia = ev.target.closest && ev.target.closest('.mes-cal .cal [data-acao="dia-abrir"], .i5-cal .k5 [data-acao="dia-abrir"]');
     if (dia && ev.pointerType !== 'mouse') {
       x0 = ev.clientX; y0 = ev.clientY; segurou = false;
       const ref = dia.dataset.ref;
@@ -6237,7 +6725,7 @@ document.getElementById('teclado').addEventListener('click', function (ev) {
   });
   // quem segurou só queria ler: o toque que acaba a seguir não abre a folha de corrigir
   document.addEventListener('click', function (ev) {
-    if (segurou && ev.target.closest && ev.target.closest('.item, .mes-cal .d')) { ev.preventDefault(); ev.stopPropagation(); }
+    if (segurou && ev.target.closest && ev.target.closest('.item, .mes-cal .d, .i5-cal .k5')) { ev.preventDefault(); ev.stopPropagation(); }
     segurou = false;
   }, true);
   window.addEventListener('scroll', fecharLupa, { passive: true, capture: true });
@@ -6316,7 +6804,7 @@ function receberEntrada(alvo) {
         guardar(); desenhar();
       });
     }, 'Recebi');
-  document.getElementById('r-valor').value = (centavosDe(c0) / 100).toFixed(2);
+  document.getElementById('r-valor').value = (centavosDe(c0) / 100).toFixed(2).replace('.', ',');
 }
 
 /** Débito automático: o "Paguei" de um toque, com o valor esperado, e Desfazer. */
@@ -6381,6 +6869,7 @@ function principalAqui() { return carteirasAqui().find(function (k) { return k.t
 function ehDaPessoa(l) { return !haContas() || (l.vaga || minhaVaga()) === minhaVaga(); }
 function carteiraDoLanc(l) {
   if (l.cart && carteiraAqui(l.cart)) return l.cart;
+  if (l.cart && (S.config.cartoesApagados || []).indexOf(l.cart) >= 0) return null;   // 28/12: descontava a compra duas vezes
   if (!ehDaPessoa(l)) return null;
   const p = principalAqui();
   return p ? p.id : null;
@@ -6396,11 +6885,12 @@ function saldoDaCarteira(k) {
   const antes = function (data, em) { return data < desde || (data === desde && (em || 0) <= k.em); };
   S.lancamentos.forEach(function (l) {
     if (carteiraDoLanc(l) !== k.id) return;
-    if (k.em ? antes(l.data, l.em) : (!l.cart && l.data < desde)) return;   // o histórico de antes já está no saldo que a pessoa disse
+    if (k.tipo !== 'cartao' && (k.em ? antes(l.data, l.em) : (!l.cart && l.data < desde))) return;   // 28/12: no cartão conta toda compra marcada nele, como na fatura
+      // o histórico de antes já está no saldo que a pessoa disse
     s += l.tipo === 'entrada' ? l.centavos : -l.centavos;
   });
   transferencias().forEach(function (t) {
-    if (k.em && antes(t.data, t.em)) return;
+    if (k.em && k.tipo !== 'cartao' && antes(t.data, t.em)) return;
     if (t.para === k.id) s += t.centavos;
     if (t.de === k.id) s -= t.centavos;
   });
@@ -6463,6 +6953,13 @@ function novaCarteiraAqui() {
     comDesfazerAqui('Carteira criada', function () { guardarAqui('carteirasAqui', carteirasAqui().concat([k])); });
   }, 'Criar carteira');
 }
+/** O que as compras e os pagamentos marcados neste cartão já mudaram na dívida (compra é negativo). */
+function movimentoDoCartao(ref) {
+  let s = 0;
+  S.lancamentos.forEach(function (l) { if (l.cart === ref) s += l.tipo === 'entrada' ? l.centavos : -l.centavos; });
+  transferencias().forEach(function (t) { if (t.para === ref) s += t.centavos; if (t.de === ref) s -= t.centavos; });
+  return s;
+}
 function editarCarteiraAqui(ref) {
   const k0 = carteiraAqui(ref);
   if (!k0) return;
@@ -6470,20 +6967,27 @@ function editarCarteiraAqui(ref) {
     botaoApagar('apagar-carteira-aqui', k0.id, 'Apagar esta carteira'), function () {
     const k = lerCarteira();
     if (k.erro) return oferecerDesfazer(k.erro, null);
+    if (k.tipo === k0.tipo && document.getElementById(campoSaldo).value === saldoNaTela) k.saldo = k0.saldo;   // não mexeu no saldo
+    else if (k.tipo === 'cartao') k.saldo -= movimentoDoCartao(k0.id);   // 28/12: só a diferença, senão a fatura somava as compras de novo
+    else { k.desde = hoje(); k.em = Date.now(); }   // 28/12: disse o de hoje; o que foi lançado antes já está dentro
     comDesfazerAqui('Carteira corrigida', function () {
       guardarAqui('carteirasAqui', carteirasAqui().map(function (x) { return x.id === ref ? Object.assign({}, x, k) : x; }));
     });
   });
   document.getElementById('k-nome').value = k0.nome;
+  const agora = saldoDaCarteira(k0), campoSaldo = k0.tipo === 'cartao' ? 'k-deve' : 'k-saldo';
   if (k0.tipo === 'cartao') {
     document.getElementById('k-fecha').value = k0.fecha || '';
     document.getElementById('k-vence').value = k0.vence || '';
-    if (k0.saldo) document.getElementById('k-deve').value = (-k0.saldo / 100).toFixed(2);
-  } else if (k0.saldo) document.getElementById('k-saldo').value = (k0.saldo / 100).toFixed(2);
+    if (agora < 0) document.getElementById('k-deve').value = (-agora / 100).toFixed(2).replace('.', ',');
+  } else if (agora > 0) document.getElementById('k-saldo').value = (agora / 100).toFixed(2).replace('.', ',');
+  const saldoNaTela = document.getElementById(campoSaldo).value;
 }
 /** Apagar a carteira não apaga dinheiro nenhum: os lançamentos voltam para a carteira do dia a dia. */
 function apagarCarteiraAqui(ref) {
+  const era = carteiraAqui(ref);
   comDesfazerAqui('Carteira apagada. Os lançamentos continuam no app.', function () {
+    if (era && era.tipo === 'cartao') S.config.cartoesApagados = (S.config.cartoesApagados || []).concat([ref]);
     guardarAqui('carteirasAqui', carteirasAqui().filter(function (x) { return x.id !== ref; }));
   });
 }
@@ -6523,9 +7027,8 @@ function abrirConferir() {
       'O valor que você disser vira o ponto de partida: não conta como gasto nem como entrada, e o resultado do mês continua o mesmo.</p>' +
     avisoAparelho('o celular e o computador conferem cada um o seu'),
     function () {
-      const campo = document.getElementById('cf-valor'), bruto = String(campo.value || '').replace(',', '.').trim();
-      const c = Math.round(Number(bruto) * 100);
-      if (bruto === '' || !(c >= 0) || c > 99999999) return oferecerDesfazer('Falta o valor (pode ser zero).', null);
+      const c = centavosDigitados(document.getElementById('cf-valor').value);
+      if (!(c >= 0) || c > 99999999) return oferecerDesfazer('Falta o valor (pode ser zero).', null);
       comDesfazerAqui('Carteira conferida: ' + dinheiro(c), function () {
         const agora = { saldo: c, desde: hoje(), em: Date.now() };
         if (p) guardarAqui('carteirasAqui', carteirasAqui().map(function (x) { return x.id === p.id ? Object.assign({}, x, agora) : x; }));
@@ -6585,7 +7088,7 @@ function pagarFatura(ref) {
       const de = document.getElementById('f-de') ? document.getElementById('f-de').value : '';
       comDesfazerAqui('Fatura paga: ' + dinheiro(c), function () { transferir(de, k.id, c, 'Fatura ' + k.nome); });
     }, 'Paguei a fatura');
-  document.getElementById('f-valor').value = ((f.fechada || f.aberta) / 100).toFixed(2);
+  document.getElementById('f-valor').value = ((f.fechada || f.aberta) / 100).toFixed(2).replace('.', ',');
 }
 function dataMaisMeses(data, k) { const m = mesSomado(mesDe(data), k); return diaNoMes(m, diaDe(data)); }
 /** A compra parcelada no cartão: a 1.ª parcela é lançada na hora; as outras viram lançamento no dia delas
@@ -6701,7 +7204,7 @@ function sugestoesDeRepeticao() {
       const v = mediana(ls.map(function (l) { return l.centavos; })), d = mediana(ls.map(function (l) { return diaDe(l.data); }));
       if (!ls.every(function (l) { return Math.abs(l.centavos - v) <= v * REPETE_VALOR && Math.abs(diaDe(l.data) - d) <= REPETE_DIA; })) return false;
       const ult = ls[ls.length - 1], nome = String(ult.nota || '').trim() || ult.categoria || 'Gasto';
-      if (nomes.indexOf(sinNorm(nome).trim()) < 0) out.push({ chave: k, nome: nome.slice(0, 40), centavos: ult.centavos, dia: d, jaEsteMes: !!(pm[mesH] && pm[mesH].length) });
+      if (nomes.indexOf(sinNorm(nome.slice(0, 40)).trim()) < 0) out.push({ chave: k, nome: nome.slice(0, 40), centavos: ult.centavos, dia: d, jaEsteMes: !!(pm[mesH] && pm[mesH].length) });
       return true;
     });
   });
@@ -6984,6 +7487,7 @@ function secaoMaisAdiante() {
   S.contas.forEach(function (c) {
     if (c.cartao || c.ativa === false || !daVista(c)) return;
     if (ehEntrada(c)) {
+      if (c.fim && c.fim < mesH) return;   // 28/12: já terminou, não vem mais
       if (ocorrenciasDaEntrada(c, janelaAReceber().de, janelaAReceber().ate).length) return;
     } else if (contaValeNoMes(c, mesDaContaNoCiclo(c))) return;
     const m = ehEntrada(c) && (c.cada === 'semana' || c.cada === 'quinzena') ? '' : proximoMesDa(c, mesSeguinte(mesH));
@@ -7033,10 +7537,12 @@ function opcoesDeMes(atual) {
   if (ehMes(atual) && lista.indexOf(atual) < 0) lista.unshift(atual);
   return lista.map(function (m) { return '<option value="' + m + '"' + (m === atual ? ' selected' : '') + '>' + MESES[Number(m.slice(5, 7)) - 1] + ' de ' + m.slice(0, 4) + '</option>'; }).join('');
 }
+/** Em que parcela a conta está, como o formulário mostra (sempre entre a 1ª e a última). */
+function parcelaAgora(c) { return c && c.parcelas > 0 && ehMes(c.p1) ? Math.min(c.parcelas, Math.max(1, mesesEntre(c.p1, mesDe(hoje())) + 1)) : 1; }
 function camposRepete(c) {
   const cada = !c ? 'mes' : c.parcelas > 0 ? 'parcelas' : c.cada === 'meses' ? String(Number(c.n) || 2) : c.cada === 'ano' ? 'ano' : 'mes';
   const op = [['mes', 'Todo mês'], ['2', 'A cada 2 meses'], ['3', 'A cada 3 meses'], ['6', 'A cada 6 meses'], ['ano', 'Todo ano'], ['parcelas', 'Em parcelas']];
-  const agora = c && c.parcelas > 0 && ehMes(c.p1) ? Math.min(c.parcelas, Math.max(1, mesesEntre(c.p1, mesDe(hoje())) + 1)) : 1;
+  const agora = parcelaAgora(c);
   return '<label class="campo"><span class="rotulo">Repete</span><select id="c-cada">' +
       op.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cada ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
     '<div id="c-rep-parcelas"' + (cada === 'parcelas' ? '' : ' hidden') + '>' +
@@ -7063,14 +7569,15 @@ function ligarRepete() {
   pinta();
 }
 /** O que o formulário diz da repetição. `novos` = algo que o banco ainda não guarda (vira "só neste aparelho"). */
-function lerRepete() {
+function lerRepete(era) {
   const sel = document.getElementById('c-cada');
   if (!sel) return { campos: {}, novos: false };
   const v = sel.value, r = {}, mesH = mesDe(hoje());
   if (v === 'parcelas') {
     const n = Math.min(72, Math.max(2, Number(document.getElementById('c-parcelas').value) || 2));
     const k = Math.min(n, Math.max(1, Number(document.getElementById('c-parcela-agora').value) || 1));
-    r.parcelas = n; r.p1 = mesSomado(mesH, -(k - 1));
+    // 28/12: não mexeu no número da parcela, o mês de início fica (antes, corrigir o nome adiantava as parcelas)
+    r.parcelas = n; r.p1 = era && era.parcelas > 0 && ehMes(era.p1) && k === Math.min(n, parcelaAgora(era)) ? era.p1 : mesSomado(mesH, -(k - 1));
   } else {
     if (v === 'ano') r.cada = 'ano';
     else if (/^\d+$/.test(v)) { r.cada = 'meses'; r.n = Number(v); }
@@ -7159,7 +7666,7 @@ function editarEntrada(c0) {
     });
   });
   document.getElementById('e2-nome').value = c0.nome;
-  document.getElementById('e2-valor').value = (c0.centavos / 100).toFixed(2);
+  document.getElementById('e2-valor').value = (c0.centavos / 100).toFixed(2).replace('.', ',');
   ligarEntrada();
 }
 
@@ -7198,7 +7705,7 @@ function aplicarOnde(l) {
   if (!carteirasAqui().length) return;
   const p = principalAqui();
   if (ondeFolha && carteiraAqui(ondeFolha) && !(p && p.id === ondeFolha)) l.cart = ondeFolha;
-  else delete l.cart;
+  else if (!(l.cart && !carteiraAqui(l.cart) && (S.config.cartoesApagados || []).indexOf(l.cart) >= 0)) delete l.cart;   // 28/12: a compra de um cartão apagado continua sendo dele
   S.config.ultimaCarteira = ondeFolha;
 }
 
@@ -7211,6 +7718,9 @@ function acaoV82(acao, ref) {
     case 'nova-entrada':        novaEntrada(); return true;
     case 'nova-carteira-aqui':  novaCarteiraAqui(); return true;
     case 'conferir-carteira':   abrirConferir(); return true;   // v89
+    case 'nt-abrir':            abrirNotinha(); return true;   // v105
+    case 'nt-papel':            mudarPapel(ref); return true;
+    case 'nt-ver':              pnPeriodo = periodoPadraoPainel(); pnDesloca = 0; rolarPara = 'm5-merc'; return false;
     case 'carteira-aqui':       editarCarteiraAqui(ref); return true;
     case 'apagar-carteira-aqui': apagarCarteiraAqui(ref); return true;
     case 'k-tipo':              tipoDaFolhaCarteira(ref); return true;
@@ -7266,6 +7776,7 @@ document.addEventListener('click', function (ev) {
     }
     case 'pn-descer-dia':
       inicioDia = ref; inicioVista = ref === hoje() ? 'hoje' : 'dia';
+      if (!(telaUnica && telaUnica.matches)) rolarPara = 'o-dia';   // 28/12: no celular o dia fica embaixo do calendário
       location.hash = '#/inicio';
       return;
     case 'pn-mais':         pnMostra += PN_PASSO; return pintarLancamentos();
@@ -7425,6 +7936,7 @@ document.addEventListener('click', function (ev) {
       inicioVista = ref === hoje() ? 'hoje' : 'dia';
       inicioDia = ref;
       desenhar();
+      if (!(telaUnica && telaUnica.matches)) { const d = document.querySelector('.v2-periodo'); if (d && d.scrollIntoView) return d.scrollIntoView({ block: 'start' }); }
       return window.scrollTo(0, 0);
     case 'inicio-abrir-dia':
       inicioVista = ref === hoje() ? 'hoje' : 'dia';
@@ -7441,6 +7953,9 @@ document.addEventListener('click', function (ev) {
     /* Do Início, o destino leva ao Painel já filtrado por aquela categoria (v80; antes, a tela Gastos).
        Revisão de 04/12: no período que CONTÉM o dia aberto no Início. Em "Outro dia" de um mês passado,
        abria o mês corrente, vazio. O "Mais N destinos" (ver-destinos) leva ao mesmo período, sem filtro. */
+    case 'ver-destino-mes':   // v105: no Início, a lista é sempre do mês corrente, qualquer que seja o dia aberto
+      pnPeriodo = periodoPadraoPainel(); pnDesloca = 0; pnCat = ref; pnTipo = 'todos'; buscaTexto = ''; pnMostra = PN_PASSO; rolarPara = 'pv-lanc';
+      location.hash = '#/painel'; return;
     case 'ver-destino':
     case 'ver-destinos': {
       const dia = periodoInicio().de;
@@ -7550,7 +8065,10 @@ desenhar();
    "isto aconteceu"). 420 ms, a desacelerar. Com "reduzir movimento" no aparelho, ou com os
    valores escondidos, salta direto. Mexe só no texto do inteiro, entre o R$ e os centavos. */
 const numeroAntes = {};
+/* 28/12: na troca de aba, duas animações escreviam no mesmo número, e a segunda terminava no valor ANTIGO. */
+var numeroContando = null;
 function contarNumero() {
+  numeroContando = null;
   if (typeof document === 'undefined' || !document.querySelector) return;
   const el = document.querySelector('.he .numero-grande');
   if (!el || !el.childNodes) return;
@@ -7564,6 +8082,7 @@ function contarNumero() {
   numeroAntes[chave] = novo;
   const calmo = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (antes === undefined || antes === novo || calmo || S.config.oculto || !window.requestAnimationFrame) return;
+  numeroContando = txt;
   const t0 = performance.now(), dur = 420;
   (function passo(t) {
     const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
@@ -7635,16 +8154,18 @@ function ativarAvisos() {
   if (!window.veroSync || !window.veroSync.cliente || !window.veroSync.cliente() || !window.veroConta || !window.veroConta().entrou) {
     avisarCurto('Entre na sua conta para ligar os avisos.'); return;
   }
+  let nova = null;
   Notification.requestPermission().then(function (perm) {
     if (perm !== 'granted') { avisarCurto('Sem permissão, não dá para avisar.'); desenhar(); return; }
     return navigator.serviceWorker.ready.then(function (reg) {
       return reg.pushManager.getSubscription().then(function (atual) {
-        return atual || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlParaBytes(VAPID_PUBLICA) });
+        return atual || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlParaBytes(VAPID_PUBLICA) }).then(function (s) { nova = s; return s; });
       });
     }).then(gravarInscricao).then(function () {
       avisosAtivos = true; avisarCurto('Avisos ligados.'); desenhar();
     });
   }).catch(function (e) {
+    if (nova) nova.unsubscribe().catch(function () { /* fica para a próxima tentativa */ });   // 28/12: senão a tela dizia "Avisos ligados"
     console.error('avisos', e); avisarCurto('Não consegui ligar os avisos agora.');
   });
 }
@@ -7732,7 +8253,7 @@ function movValor(n) { return n ? Number(n.t.nodeValue.replace(/\D/g, '')) * (n.
 /* O número do herói rola do valor da tela de antes até o desta (odômetro, 520 ms, a desacelerar).
    Só o inteiro gira; se o sinal mudou de uma tela para a outra, gira a partir do zero. */
 function movRolar(n, de, para) {
-  if (!n || de === null || para === null || de === para || S.config.oculto || movCalmo()) return;
+  if (!n || n.t === numeroContando || de === null || para === null || de === para || S.config.oculto || movCalmo()) return;
   const t = n.t, alvo = Math.abs(para), ini = (de < 0) === (para < 0) ? Math.abs(de) : 0;
   const t0 = performance.now(), dur = 520;
   (function passo(agora) {

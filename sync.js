@@ -1292,6 +1292,18 @@
     pintarConversa();
   }
 
+  /* v105 (22/12): a foto da notinha vai para a função `vero-cupom`, que devolve os itens. A foto não é guardada em lugar
+     nenhum. Enquanto a função não estiver no ar, qualquer erro vira "a leitura ainda não está ligada" na folha. */
+  window.veroLerNotinha = async function (jpegBase64) {
+    if (!sb || !sessao || !eu) return { erro: 'sem_conta' };
+    const s = await sb.auth.getSession(), token = s.data && s.data.session && s.data.session.access_token;
+    const r = await fetch(SB_URL + '/functions/v1/vero-cupom', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, apikey: SB_KEY },
+      body: JSON.stringify({ foto: jpegBase64 })
+    });
+    try { return await r.json(); } catch (e) { return { erro: 'falha' }; }
+  };
+
   function semServidor() { oferecerDesfazer('Sem internet agora. Tente de novo quando houver sinal.', null); }
 
   window.veroAbrirIA = function () {
