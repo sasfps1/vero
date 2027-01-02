@@ -23,7 +23,7 @@
 
 const CHAVE = 'casa.v1';
 // Sobe junto com CACHE em sw.js; a prova confere os dois.
-const VERSAO = 106;
+const VERSAO = 107;
 let soMemoria = false;
 
 const VAZIO = {
@@ -942,7 +942,7 @@ function rotuloDoDia(data) {
     pneu?" é feita meses depois (pedido dele de 31/10). Mostra 20 por vez e "Ver mais": nunca
     numa caixa que rola por dentro (ordem dele de 02/12). */
 let pnCat = '', pnTipo = 'todos', pnMostra = 20;
-const PN_PASSO = 20;
+const PN_PASSO = 20, PN_PRIMEIRO = 6;   // v107: seis linhas ao abrir; "Ver mais" traz vinte
 function categoriaDaLinha(l) { return categoriaDe(l) || 'Sem categoria'; }
 /** Os lançamentos que a lista mostra, antes do filtro Entrou/Saiu (para as contagens). */
 function lancamentosDoFiltro() {
@@ -1127,7 +1127,7 @@ function desenhar() {
   if (r === 'painel' && rotaPintada !== 'painel') {
     if (rolarPara !== 'pv-lanc') pnCat = '';
     if (!rolarPara) pnDesloca = 0;
-    pnMostra = PN_PASSO;
+    pnMostra = PN_PRIMEIRO;
   }
   tela.innerHTML = r === 'painel' ? telaPainel(n)
     : r === 'contas' ? telaContas(n)
@@ -1152,7 +1152,7 @@ function desenhar() {
   // (ou, pelo "Mais N destinos", em "Para onde foi").
   if (rolarPara === 'o-dia') {
     rolarPara = '';
-    const d = r === 'inicio' && document.querySelector('.v2-periodo');
+    const d = r === 'inicio' && document.getElementById('dia-topo');
     if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start' });
   }
   if (r === 'painel' && rolarPara) {
@@ -1770,9 +1770,10 @@ function telaInicio(n) {
      resultado do dia (o Sobrou); Entrou e Saiu ficam lado a lado por baixo. Aprovado em
      imagem. No computador o herói continua o de antes. */
   const celular = !(telaUnica && telaUnica.matches);
-  if (celular) return inicioV2(n, p, r, ficou, pctFicou, est, abas, podeGastar ? sobra : null, Date.now() - ultimo < 5000);
+  const pulso = Date.now() - ultimo < 5000;
+  if (celular) return inicioV2(n, p, r, ficou, est, pulso);
   // v58: no computador, o Início do DNA v3 da marca (19/11). O código antigo abaixo fica de reserva.
-  return inicioPC105(n, p, r, ficou, abas, est);
+  return inicioPC105(n, p, r, ficou, est, pulso);
   const textoPode = podeGastar ?'Pode gastar ' + dinheiro(sobra) + ' hoje' : r.entradas ? pctFicou + '% do que entrou' : '—';
   const heroiCel = '<section class="bloco he heroi heroi-cel' + (Date.now() - ultimo < 5000 ? ' pulso' : '') + classeEstado + '">' +
     '<span class="rotulo">Sobrou ' + p.quando + '</span>' +
@@ -1832,7 +1833,7 @@ function botaoSignifica() {
 function abrirSignifica() {
   const item = function (t, d) { return '<div class="sig-item"><b>' + t + '</b><p class="frase">' + d + '</p></div>'; };
   abrirForm('O que significa',
-    item('Sobrou', 'O que entrou menos o que saiu no período que você escolheu (Hoje, Mês ou Outro dia). Conta fixa paga num dia não entra no Sobrou daquele dia: ela pertence ao mês.') +
+    item('Sobrou', 'O que entrou menos o que saiu no dia. Toque num dia do calendário para ver outro; o mês inteiro está no Painel. Conta fixa paga num dia não entra no Sobrou daquele dia: ela pertence ao mês.') +
     item('Somar dias', 'No calendário do Início, toque em "Somar dias" (ou segure o dedo num dia) e marque os dias: o Vero soma o que entrou e saiu neles.'),
     function () { fecharFolhas(); }, 'Entendi');
 }
@@ -1964,20 +1965,14 @@ function listaV2(p) {
   '</section>';
 }
 
-function inicioV2(n, p, r, ficou, pctFicou, est, abas, pode, pulso) {
+function inicioV2(n, p, r, ficou, est, pulso) {
   return '<div class="painel inicio v2">' +
-    seletorCarteiraV2() +
-    mesDoInicio(n, carteiraLinha()) + avisoDaAgenda() + calendario105(n, true) +   // v105 (22/12 19h20, ele): o principal, o aviso da agenda e o calendário abrem o app; o dia vem logo abaixo
-    '<nav class="abas filtros v2-periodo" aria-label="Período">' + abas + '</nav>' +
-    avisoPagoPorOutro(true) +
-    heroiV2(n, p, r, ficou, pctFicou, est, pode, pulso) +
-    linhaReserva(n) +
-    // v79: a Leitura do Vero saiu (ordem dele) e a faixa da agenda subiu para dentro do herói (avisoHojeAmanha).
+    seletorCarteiraV2() + avisoPagoPorOutro(true) +
+    diaNoTopo(n, p, r, ficou, est, true, pulso) + avisoDaAgenda() + calendario105(n, true) +   // v107: o dia, o aviso da agenda e o calendário abrem o app
     oDeSempreV2() + botaoNotinha() +
     listaV2(p) +
     ondeFoiNoMes(n) + oQueVemNoMes(n) +   // v105: as mesmas duas listas do PC
     lugarDaPergunta() +   // v91: o lugar da pergunta (o dia, a revisão, ou uma pergunta de aprender)
-    (inicioVista === 'mes' ? secaoPorDia(n) : '') +
     avisos() +
     conversaCartao() +
   '</div>';
@@ -3167,16 +3162,12 @@ function corpoLancamentos() {
     const on = pnTipo === o[0];
     return '<button type="button" class="' + (on ? 'activo' : '') + '" aria-pressed="' + on + '" data-acao="pn-tipo" data-ref="' + o[0] + '">' + o[1] + ' <small>' + o[2] + '</small></button>';
   }).join('');
-  const P = periodoPainel(pnPeriodo, pnDesloca), nomes = {};
-  lancamentosVistos().forEach(function (l) { if (l.data >= P.de && l.data <= P.ate) { const c = categoriaDaLinha(l); nomes[c.toLowerCase()] = c; } });
-  if (pnCat && !nomes[pnCat.toLowerCase()]) nomes[pnCat.toLowerCase()] = pnCat;
-  const ops = '<option value="">Todas as categorias</option>' + Object.keys(nomes).sort().map(function (k) {
-    return '<option value="' + esc(nomes[k]) + '"' + (k === pnCat.toLowerCase() ? ' selected' : '') + '>' + esc(nomes[k]) + '</option>';
-  }).join('');
-  return '<div class="pv-filtros"><div class="pn-pilulas pv-tipo" role="group" aria-label="Entrou ou saiu">' + pil + '</div>' +
-    '<select id="pv-cat-sel" class="pv-cat-sel" aria-label="Filtrar por categoria">' + ops + '</select></div>' +
+  // v107: sem busca nem categoria, Saiu abre por categoria e Entrou por origem; tocar numa delas mostra as linhas. Um cartão faz o que eram quatro.
+  const P = periodoPainel(pnPeriodo, pnDesloca), junto = !buscaTexto.trim() && !pnCat;
+  const lista = junto && pnTipo === 'saiu' ? categoriasDoPainel(P) : junto && pnTipo === 'entrou' ? entradasDoPainel(P, pnDesloca === 0 && pnPeriodo === periodoPadraoPainel()) : listaHtml();
+  return '<div class="pv-filtros"><div class="pn-pilulas pv-tipo" role="group" aria-label="Entrou ou saiu">' + pil + '</div></div>' +
     (pnCat ? '<button type="button" class="pv-chip" data-acao="pn-sem-cat" aria-label="Tirar o filtro ' + esc(pnCat) + '">' + esc(pnCat) + ' <span aria-hidden="true">×</span></button>' : '') +
-    '<div id="lista-lanc">' + listaHtml() + '</div>';
+    '<div id="lista-lanc">' + lista + '</div>';
 }
 function pintarLancamentos() {
   const c = document.getElementById('pv-lanc-corpo');
@@ -3237,31 +3228,41 @@ function mesesDoGrafico(P, n) {
    ⭐ UMA FONTE: os números saem de calc() e de saldoDaCarteira(). Aqui só se soma quanto do que saiu foi conta (l.conta). */
 /** O sinal acompanha o "R$", não o número: no tamanho do número, o menos virava um traço enorme. */
 function menos105(c) { return c < 0 ? '<span class="sn5">−</span>' : ''; }
-function cabecaDeNumeros(rot, c, figs, classe, sinal) {
+function cabecaDeNumeros(rot, c, figs, classe, sinal, aoLado) {
   const s = sinal === undefined || sinal ? menos105(c) : '', longo = Math.abs(c) >= 100000000 ? ' longo' : '';
-  return '<div class="n5"><div class="n5-m"><span class="rotulo">' + esc(rot) + '</span><div class="numero-grande n5-v ' + (classe || '') + longo + '" data-centavos="' + c + '">' + s + numeroGrande(Math.abs(c)) + '</div></div>' +
+  return '<div class="n5"><div class="n5-m"><span class="rotulo">' + esc(rot) + '</span>' + (aoLado || '') + '<div class="numero-grande n5-v ' + (classe || '') + longo + '" data-centavos="' + c + '">' + s + numeroGrande(Math.abs(c)) + '</div></div>' +
     '<div class="n5-fs' + longo + '">' + figs.map(function (f) { return '<div class="n5-f ' + (f[2] || '') + '"><span>' + f[0] + '</span><b data-centavos="' + f[1] + '">' + dinheiro(Math.abs(f[1])) + '</b></div>'; }).join('') + '</div></div>';
 }
 function saiuEmContas(de, ate) {
   return lancamentosVistos().reduce(function (a, l) { return l.tipo === 'saida' && l.conta && l.data >= de && l.data <= ate ? a + l.centavos : a; }, 0);
 }
-function mesDoInicio(n, carteira) {
+/* ── v107 · O DIA VOLTA PARA O TOPO (31/12, pedido dele: entrou no dia, saiu no dia, sobrou hoje) ──────────────────────
+   A v105 pôs o período no lugar do dia. Ele abre o app para saber do DIA; o período fica ao pé do mesmo cartão, com o
+   sinal, para um dia bom não esconder um mês ruim. Cada total aparece uma vez no Início: o Entrou e o Saiu do período
+   moram em "para onde foi". O calendário escolhe o dia (as abas Hoje, Mês e Outro dia saíram); o mês inteiro é o Painel. */
+function rotuloPeriodoInicio(n) { return cicloLigado() ? 'desde ' + dataCurta(n.ciclo.de) : 'em ' + nomeDoMes(n.mes); }
+function diaNoTopo(n, p, r, ficou, est, cel, pulso) {
+  const sobrou = n.entradas - n.saidas, contas = p.de === p.ate ? saiuEmContas(p.de, p.ate) : 0, sinal = function (c) { return (c < 0 ? '−' : '') + dinheiro(Math.abs(c)); };
+  const periodo = '<a class="i5-per" href="#/painel"><span>Sobrou ' + rotuloPeriodoInicio(n) + '</span><b data-centavos="' + sobrou + '">' + sinal(sobrou) + '</b></a>';
+  const k = cel ? principalAqui() : null, saldo = k ? saldoDaCarteira(k) : 0;
+  return '<section class="bloco he i5-mes i5-hj' + (est && est.estado ? ' modo-' + est.estado : '') + (pulso ? ' pulso' : '') + (Math.max(r.entradas, r.saidas) >= 1e7 ? ' cheio' : '') + '" id="dia-topo" aria-label="Sobrou ' + esc(p.quando) + '">' +
+    (inicioVista === 'hoje' ? '' : '<button type="button" class="i5-volta" data-acao="inicio-vista" data-ref="hoje">Voltar a hoje</button>') +
+    cabecaDeNumeros('Sobrou ' + p.quando, ficou, [['Entrou', r.entradas, 'e'], ['Saiu', r.saidas, 's']], 'i5-sobrou', true, botaoSignifica()) +
+    (contas ? '<p class="i5-fora">Fora do dia: <b>' + dinheiro(contas) + '</b> em contas pagas.</p>' : '') + linhaReserva(n) +
+    '<div class="i5-pes">' + periodo + (cel
+      ? '<button type="button" data-acao="conferir-carteira"><span>Na carteira</span>' + (k ? '<b data-centavos="' + saldo + '">' + sinal(saldo) + '</b>' : '<b class="i5-diz">Dizer quanto tenho</b>') + '</button>'
+      : '<a class="i5-ir" href="#/painel">Ver no Painel</a>') + '</div></section>';
+}
+/** A barra do período: contas, dia a dia e o que sobrou. */
+function barraDoPeriodo(n) {
+  // v107: sem conta paga no período a barra era uma faixa cinza com um risco verde que ninguém explicava; Entrou e Saiu já dizem
+  if (!saiuEmContas(n.ciclo.de, n.ciclo.ate)) return '';
   const sobrou = n.entradas - n.saidas, contas = saiuEmContas(n.ciclo.de, n.ciclo.ate), dia = n.saidas - contas;
   const topo = Math.max(n.entradas, n.saidas, 1), pct = function (v) { return (Math.max(0, v) * 100 / topo).toFixed(2) + '%'; };
-  const oque = !n.euDevo ? 'contas' : n.contasFalta ? 'contas e dívidas' : 'dívidas';
-  const frase = n.faltaPagar && sobrou >= n.faltaPagar ? 'Já cobre os <b>' + semCentavos(n.faltaPagar) + '</b> de ' + oque + ' que faltam.' : n.faltaPagar ? 'Ainda vão sair <b>' + semCentavos(n.faltaPagar) + '</b> em ' + oque + '.' : !n.entradas && !n.saidas ? 'O primeiro lançamento já aparece aqui.' : 'Nenhuma conta por pagar.';
-  return '<section class="bloco he i5-mes" aria-label="O seu mês">' +
-    cabecaDeNumeros(cicloLigado() ? 'Sobrou desde ' + dataCurta(n.ciclo.de) : 'Sobrou em ' + nomeDoMes(n.mes), sobrou, [['Entrou', n.entradas, 'e'], ['Saiu', n.saidas, 's']], 'i5-sobrou') +
-    '<div class="i5-barra" role="img" aria-label="' + (n.entradas ? 'De cada R$ 100 que entraram, saíram R$ ' + Math.round(n.saidas * 100 / n.entradas) : 'Nada entrou ainda') + '">' +
+  return '<div class="i5-barra" role="img" aria-label="' + (n.entradas ? 'De cada R$ 100 que entraram, saíram R$ ' + Math.round(n.saidas * 100 / n.entradas) : 'Nada entrou ainda') + '">' +
       (contas ? '<i class="c" style="width:' + pct(contas) + '"></i>' : '') + (dia ? '<i class="d" style="width:' + pct(dia) + '"></i>' : '') + (sobrou > 0 ? '<i class="s" style="width:' + pct(sobrou) + '"></i>' : '') +
       (sobrou < 0 && n.entradas ? '<em style="left:' + pct(n.entradas) + '"></em>' : '') + '</div>' +
-    '<p class="i5-pe">' + (n.saidas ? '<span>' + (contas ? '<span class="sem-quebra"><i class="m5-l c"></i>Contas ' + semCentavos(contas) + '</span>' : '') + (dia ? '<span class="sem-quebra"><i class="m5-l d"></i>Dia a dia ' + semCentavos(dia) + '</span>' : '') + (sobrou > 0 ? '<span class="sem-quebra i5-largo"><i class="m5-l v"></i>Sobrou</span>' : '') + '</span>' : '') + '<span>' + frase + '</span></p>' + (carteira || '') + '</section>';
-}
-/** No celular a carteira é uma linha do cartão do mês: o calendário precisa caber na primeira tela (22/12 19h20, ele). */
-function carteiraLinha() {
-  const k = principalAqui(), saldo = k ? saldoDaCarteira(k) : 0;
-  return '<button type="button" class="i5-cl" data-acao="conferir-carteira"><span>Na carteira agora</span>' +
-    (k ? '<b class="i5-saldo" data-centavos="' + saldo + '">' + (saldo < 0 ? '−' : '') + dinheiro(Math.abs(saldo)) + '</b>' : '<b class="i5-diz">Dizer quanto tenho</b>') + '</button>';
+    (contas ? '<p class="i5-pe"><span>' + (contas ? '<span class="sem-quebra"><i class="m5-l c"></i>Contas ' + semCentavos(contas) + '</span>' : '') + (dia ? '<span class="sem-quebra"><i class="m5-l d"></i>Dia a dia ' + semCentavos(dia) + '</span>' : '') + '</span></p>' : '');
 }
 /* ── o aviso da agenda (22/12 19h20, ele: "um aviso, pô, tal dia vai ser tal coisa que você marcou"). Fala com a pessoa pelo
    nome da conta dela; sem conta, só a data. O que ela marcou vem antes da conta que vence no mesmo dia. ── */
@@ -3329,9 +3330,11 @@ function calendario105(n, cel1) {
     const sob = lancou[d] && data <= h ? resumoEntre(data, data).resultado : null, vem = abertas.reduce(function (a, c) { return a + (c.v || 0); }, 0);
     const nota = abertas.length ? abertas[0].nome + (abertas.length > 1 ? ' +' + (abertas.length - 1) : '') : ag.length ? textoCompromisso(ag[0]) + (ag.length > 1 ? ' +' + (ag.length - 1) : '') : fer ? fer : ct.length ? ct[0].nome + (ct.length > 1 ? ' +' + (ct.length - 1) : '') : '';
     const valor = sob !== null && sob !== 0 ? '<b class="k5-v' + (sob > 0 ? ' mais' : '') + (cel1 && Math.abs(sob) >= 1e7 ? ' longo' : '') + '">' + (sob > 0 ? '+' : '−') + seco(sob) + '</b>' : vem ? '<b class="k5-v vem">−' + seco(vem) + '</b>' : '';
+    // v107: com o dia de hoje no topo, a célula dele diz "hoje" em vez de repetir o número grande (somando dias, o valor volta)
+    const noTopo = data === h && inicioVista === 'hoje' && !selModo && (sob !== null || !vem);
     const diz = 'Dia ' + d + (sob !== null ? ', sobrou ' + (sob < 0 ? 'menos ' : '') + dinheiro(Math.abs(sob)) : '') + ct.map(function (c) { return ', ' + c.nome + (c.paga ? ' paga' : ' vence' + (c.v ? ', ' + dinheiro(c.v) : '')); }).join('') + ag.map(function (a) { return ', ' + a.titulo; }).join('') + (fer ? ', feriado: ' + fer : '') + (marcado ? ', marcado para somar' : '');
     cel += '<button type="button" class="k5-d' + (data === h ? ' hoje' : '') + (data > h ? ' futuro' : '') + (marcado ? ' sel' : '') + (inicioVista === 'dia' && data === inicioDia ? ' aberto' : '') + '" data-acao="dia-abrir" data-ref="' + data + '" aria-pressed="' + marcado + '" aria-label="' + esc(diz) + '" title="' + esc(diz) + '">' +
-      '<span class="k5-c"><span class="k5-n">' + d + '</span>' + (cel1 ? (abertas.length || ag.length || fer ? '<i class="k5-p"></i>' : '') : nota ? '<small class="k5-o' + (abertas.length ? ' vence' : ag.length ? ' ag' : '') + '">' + esc(nota) + '</small>' : '') + '</span>' + valor + '</button>';
+      '<span class="k5-c"><span class="k5-n">' + d + '</span>' + (cel1 ? (abertas.length || ag.length || fer ? '<i class="k5-p"></i>' : '') : nota ? '<small class="k5-o' + (abertas.length ? ' vence' : ag.length ? ' ag' : '') + '">' + esc(nota) + '</small>' : '') + '</span>' + (noTopo ? '<b class="k5-v topo">hoje</b>' : valor) + '</button>';
   }
   for (let i = (vazio + total) % 7; i && i < 7; i++) cel += '<span class="k5-x"></span>';
   const prox = atual && !cel1 ? avisosProximos() : [], nome = MESES[p[1] - 1];
@@ -3345,12 +3348,9 @@ function calendario105(n, cel1) {
       '<button type="button" class="i5-b txt' + (selModo ? ' activo' : '') + '" data-acao="cal-somar" aria-pressed="' + selModo + '" title="Ctrl+clique num dia também marca">' + (selModo ? 'Pronto' : 'Somar dias') + '</button></span></div>' +
     '<div class="k5" role="group" aria-label="Dias de ' + nome + '" style="--sem:' + Math.ceil((vazio + total) / 7) + '">' + ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map(function (s) { return '<span class="k5-s" aria-hidden="true">' + s + '</span>'; }).join('') + cel + '</div>' + faixaSomaDias() + '</section>';
 }
-/** O dia (ou o período escolhido): quanto sobrou, o de sempre, a notinha e os lançamentos. */
-function diaDoInicio(n, p, r, ficou, abas, est) {
-  return '<section class="bloco i5-dia' + (est && est.estado ? ' modo-' + est.estado : '') + '" aria-label="O dia"><nav class="abas filtros" aria-label="Período">' + abas + '</nav>' +
-    '<div class="i5-topo"><div class="i5-dia-n"><span class="rotulo">Sobrou ' + p.quando + '</span>' + botaoSignifica() + '<div class="numero-grande i5-num" data-centavos="' + ficou + '">' + menos105(ficou) + numeroGrande(Math.abs(ficou)) + '</div></div>' +
-    '<div class="i5-es"><p><span>Entrou</span><b class="e">' + dinheiro(r.entradas) + '</b></p><p><span>Saiu</span><b>' + dinheiro(r.saidas) + '</b></p></div></div>' + linhaReserva(n) +
-    '<div class="i5-rola">' + oDeSempreV2() + listaV2(p) + '</div>' + botaoNotinha() + '</section>';
+/** No computador, ao lado do calendário: o de sempre, os lançamentos do dia e a notinha. O número do dia está no topo. */
+function diaDoInicio(p) {
+  return '<section class="bloco i5-dia" aria-label="O dia"><div class="i5-rola">' + oDeSempreV2() + listaV2(p) + '</div>' + botaoNotinha() + '</section>';
 }
 /* 28/12: a função que lê a foto (vero-cupom) ainda não está no servidor. Enquanto não estiver, nada na tela promete foto: colar e escrever
    funcionam. No dia em que ela subir, trocar por true. */
@@ -3361,7 +3361,8 @@ function botaoNotinha() { return '<button type="button" class="btn contorno i5-f
 function ondeFoiNoMes(n) {
   const g = paraOndeEntre(n.ciclo.de, n.ciclo.ate), topo = g.lista.slice(0, 5), max = topo.length ? topo[0].centavos : 1, resto = g.lista.length - topo.length;
   const dica = fraseDosItens(n.ciclo.de, n.ciclo.ate);
-  return '<section class="bloco m5-cx m5-onde" aria-label="O que você gastou no mês"><div class="m5-cx-cab"><h2>Para onde foi</h2><b>' + dinheiro(g.total) + '</b></div>' +
+  return '<section class="bloco m5-cx m5-onde" aria-label="O que você gastou no mês"><div class="m5-cx-cab"><h2>Para onde foi, ' + rotuloPeriodoInicio(n) + '</h2></div>' +
+    '<div class="i5-es2"><p><span>Entrou</span><b class="e" data-centavos="' + n.entradas + '">' + dinheiro(n.entradas) + '</b></p><p><span>Saiu</span><b data-centavos="' + n.saidas + '">' + dinheiro(n.saidas) + '</b></p></div>' + barraDoPeriodo(n) +
     (topo.length ? '<div class="m5-lista">' + topo.map(function (c) {
       return '<button type="button" class="m5-cat" data-acao="ver-destino-mes" data-ref="' + esc(c.nome) + '" aria-label="' + esc(c.nome) + ': ' + dinheiro(c.centavos) + '. Ver os lançamentos"><span>' + esc(c.nome) + '</span><b>' + dinheiro(c.centavos) + '</b>' +
         '<span class="m5-tr" aria-hidden="true"><i style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></i><i class="g" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></i></span></button>';
@@ -3377,8 +3378,10 @@ function oQueVemNoMes(n) {
   aReceberProgramado().forEach(function (e) { if (e.data <= ate) x.push({ d: e.data, t: e.c.nome, v: e.centavos }); });
   for (let k = 0; k < 7; k++) { const d = dataMais(k); agendaDoDia(d).forEach(function (a) { x.push({ d: d, t: textoCompromisso(a), v: 0 }); }); }
   x.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
-  const mostra = x.slice(0, 5), resto = x.length - mostra.length, prim = itensProximos().filter(function (i) { return i.tipo === 'conta'; })[0];
-  return '<section class="bloco m5-cx m5-vem" aria-label="O que vem"><div class="m5-cx-cab"><h2>O que vem</h2>' + '<b data-falta-pagar="' + n.contasFalta + '">' + dinheiro(n.contasFalta) + '</b></div>' + linhaDividas(n) +
+  const mostra = x.slice(0, 5), resto = x.slice(5).filter(function (i) { return i.v; }).length, prim = itensProximos().filter(function (i) { return i.tipo === 'conta'; })[0];
+  const tit = n.contasFalta ? 'Falta pagar' : 'O que vem';   // v107: o número é o "Falta pagar" de Contas, com as que já venceram; "o que vem" soava só futuro
+  return '<section class="bloco m5-cx m5-vem" aria-label="' + tit + '"><div class="m5-cx-cab"><h2>' + tit + '</h2>' + '<b data-falta-pagar="' + n.contasFalta + '">' + dinheiro(n.contasFalta) + '</b></div>' + linhaDividas(n) +
+    (n.faltaPagar && n.entradas - n.saidas >= n.faltaPagar ? '<p class="m5-cobre">O que sobrou já cobre ' + (n.euDevo ? 'isso' : 'essas contas') + '.</p>' : '') +
     (mostra.length ? '<div class="m5-lista">' + mostra.map(function (i) {
       return '<button type="button" class="m5-lin" data-acao="dia-abrir" data-ref="' + i.d + '"><small' + (i.venceu ? ' class="venceu"' : '') + '>' + (i.semData ? 'sem data' : i.d === h ? 'hoje' : i.d === dataMais(1) ? 'amanhã' : (i.venceu ? 'era ' : '') + dataCurta(i.d)) + '</small><span>' + esc(i.t) + '</span>' +
         '<b' + (i.v > 0 ? ' class="v-verde"' : '') + '>' + (i.v ? (i.v > 0 ? '+' : '') + dinheiro(Math.abs(i.v)) : '') + '</b></button>';
@@ -3386,10 +3389,10 @@ function oQueVemNoMes(n) {
     '<p class="m5-pe">' + (prim ? '<button type="button" class="btn contorno m5-paguei" data-acao="' + prim.acao + '" data-ref="' + esc(prim.ref) + '" aria-label="Paguei ' + esc(prim.nome) + '"><span>Paguei ' + esc(prim.nome) + '</span></button>' : '<span></span>') +
       '<a href="#/contas">' + (resto > 0 ? 'mais ' + resto + ' em Contas' : 'ver Contas') + '</a></p></section>';
 }
-function inicioPC105(n, p, r, ficou, abas, est) {
+function inicioPC105(n, p, r, ficou, est, pulso) {
   const perg = lugarDaPergunta();
   return '<div class="painel inicio v3 i5">' + avisoPagoPorOutro(true) +
-    '<div class="i5-g">' + mesDoInicio(n) + carteiraDoInicio() + calendario105(n) + diaDoInicio(n, p, r, ficou, abas, est) + '</div>' +
+    '<div class="i5-g">' + diaNoTopo(n, p, r, ficou, est, false, pulso) + carteiraDoInicio() + calendario105(n) + diaDoInicio(p) + '</div>' +
     '<div class="i5-tres' + (perg ? '' : ' dois') + '">' + ondeFoiNoMes(n) + oQueVemNoMes(n) + (perg ? '<div class="i5-perg">' + perg + '</div>' : '') + '</div>' + conversaCartao() + '</div>';
 }
 /** O Painel usa a mesma cabeça: o livre manda, e ao lado a conta que leva até ele. */
@@ -3559,7 +3562,7 @@ function fraseDosItens(de, ate) {
 function cartaoMercado(P) {
   const m = itensEntre(P.de, P.ate), b = '<button type="button" class="btn contorno m5-foto2" data-acao="nt-abrir">' + rotuloNotinha() + '</button>';
   const cab = function (dir) { return '<div class="pd-cab"><h2>Mercado, item por item</h2>' + dir + '</div>'; };
-  if (!m.notas) return '<section class="bloco m5-merc vazio" id="m5-merc" aria-label="Mercado, item por item"><div>' + cab('') + '<p class="pd-frase">Guarde a notinha do mercado e veja aqui o que foi básico, o que foi gosto e quanto de cada coisa você levou no mês.</p></div>' + b + '</section>';
+  if (!m.notas) return '<button type="button" class="bloco m5-linha" id="m5-merc" data-acao="nt-abrir">' + icone('mercado') + '<span><b>Notinha do mercado</b><small>Veja o que foi básico e o que foi gosto</small></span>' + icone('avancar') + '</button>';
   const col = function (papel, tit) {
     const l = m.tipos.filter(function (t) { return t.papel === papel; }), max = m.tipos[0].centavos;
     return '<div class="m5-mc ' + papel + '"><p class="m5-mt"><span><i class="m5-l ' + (papel === 'gosto' ? 'g' : 'c') + '"></i>' + tit + '</span><b>' + dinheiro(m[papel]) + '</b></p>' +
@@ -3692,7 +3695,7 @@ function somaDe(o) { return Object.keys(o).reduce(function (a, k) { return a + o
 function previsaoDoPeriodo(n) {
   const h = hoje(), fim = n.ciclo.ate, resto = Math.max(0, diasEntre(h, fim));
   const trinta = somaDias(h, -29), prim = primeiroDia(), ini = prim > trinta ? prim : trinta, dias = diasEntre(ini, h) + 1;
-  const p = { resto: resto, tem: resto > 0 && dias >= PD_DIAS_MIN, ritmo: 0, entraDia: 0, marcadas: [], modo: '', fecha: n.livre, pior: n.livre };
+  const p = { resto: resto, tem: resto > 0 && dias >= PD_DIAS_MIN, ritmo: 0, entraDia: 0, marcadas: [], modo: '', dias: dias, fecha: n.livre, pior: n.livre };
   if (!p.tem) return p;
   p.ritmo = somaDe(gastoLivrePorDia(ini, h)) / dias;
   const porDia = recebe() === 'dia' || (!recebe() && padraoRendaDiaria().tem);
@@ -3716,7 +3719,7 @@ function frasePrevisao(n, p) {
   const q = nomeDoPeriodoCurto(n), b = function (c) { return '<b class="sem-quebra">' + semCentavos(c) + '</b>'; };
   if (!p.resto) return 'Hoje fecha ' + q + '.';
   if (!p.tem) return 'Com uma semana de registros, aparece aqui como ' + q + ' fecha.';
-  const abre = p.modo === 'dia' ? 'No ritmo em que entra e sai' : p.modo === 'marcado' ? 'Com o que está marcado para entrar' : 'No seu ritmo';
+  const abre = p.modo === 'dia' ? 'No ritmo em que entra e sai' : p.modo === 'marcado' ? 'Com o que está marcado para entrar' : p.dias >= 30 ? 'No seu ritmo dos últimos 30 dias' : 'No seu ritmo';   // v107: a média ao lado é de 14 dias; sem dizer, os dois números pareciam brigar
   const v = unsReais(p.fecha), pior = unsReais(p.pior);
   if (!v) return abre + ', ' + q + ' fecha no zero a zero.';
   if (p.fecha > 0) return abre + ', ' + q + ' fecha com uns ' + b(v) + ' de sobra.' + (p.modo && p.pior < 0 && pior ? ' Sem entrar mais nada, faltam uns ' + b(pior) + '.' : '');
@@ -4042,7 +4045,7 @@ function abrirMesDoGrafico(g, i) {
   const meses = JSON.parse(g.dataset.meses);
   if (!meses[i]) return;
   const ref = meses[i][0] + '-01';
-  pnPeriodo = 'mes'; pnDesloca = deslocaAte('mes', ref); pnMostra = PN_PASSO; pnDicaI = -1;
+  pnPeriodo = 'mes'; pnDesloca = deslocaAte('mes', ref); pnMostra = PN_PRIMEIRO; pnDicaI = -1;
   desenhar();
 }
 function ligarGraficoPainel() {
@@ -4064,7 +4067,7 @@ function ligarGraficoPainel() {
   });
 }
 /* ── "Entrou, e o que ainda vem" ── */
-function cartaoEntrouPainel(P, vem, n) {
+function entradasDoPainel(P, vem) {
   const grupos = {}, ordem = [];
   lancamentosVistos().forEach(function (l) {
     if (l.tipo !== 'entrada' || l.data < P.de || l.data > P.ate) return;
@@ -4074,25 +4077,18 @@ function cartaoEntrouPainel(P, vem, n) {
     g.centavos += l.centavos; g.vezes++; if (l.data > g.ultima) g.ultima = l.data;
     if (nt && sinNorm(nt) !== sinNorm(c) && g.notas.indexOf(nt) < 0) g.notas.push(nt);
   });
-  const lin = function (ic, nome, sub, valor, classe) {
-    return '<div class="pv-el' + (classe ? ' ' + classe : '') + '">' + ic + '<span class="pv-el-nome"><b>' + esc(nome) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
-      '<b class="pv-el-v">' + valor + '</b></div>';
+  const lin = function (ic, nome, sub, valor, classe, cat) {   // v107: a entrada também abre as linhas dela, como a categoria de gasto
+    return '<' + (cat ? 'button type="button" data-acao="pn-cat" data-ref="' + esc(cat) + '" aria-label="' + esc(nome) + ': ' + valor + '. Ver os lançamentos"' : 'div') + ' class="pv-el' + (classe ? ' ' + classe : '') + '">' + ic + '<span class="pv-el-nome"><b>' + esc(nome) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
+      '<b class="pv-el-v">' + valor + '</b></' + (cat ? 'button' : 'div') + '>';
   };
   let html = '', vemHtml = '';
   const lista = ordem.map(function (k) { return grupos[k]; }).sort(function (a, b) { return b.centavos - a.centavos; });
   html += lista.length ? lista.map(function (g) {
     const sub = g.vezes === 1 ? porExtensoData(g.ultima) + (g.notas.length ? ' · ' + esc(g.notas[0]) : '')
       : g.vezes + ' vezes' + (g.notas.length ? ' · ' + esc(g.notas.slice(0, 2).join(', ')) + (g.notas.length > 2 ? '…' : '') : '');
-    return lin(pnIcone(g.nome, 'entrada'), g.nome, sub, '+' + dinheiro(g.centavos), 'e');
+    return lin(pnIcone(g.nome, 'entrada'), g.nome, sub, '+' + dinheiro(g.centavos), 'e', g.nome);
   }).join('') : '<p class="pv-el-vazio">Nada entrou ' + esc(P.esse) + '.</p>';
   if (vem) {
-    const sai = [];
-    contasAtrasadas().forEach(function (x) { sai.push({ nome: x.conta.nome, sub: 'venceu ' + porExtensoData(x.venc), c: x.centavos, ic: pnIcone('contas fixas') }); });
-    contasDoCiclo().forEach(function (x) { sai.push({ nome: x.c.nome, sub: (x.venc === hoje() ? 'vence hoje' : 'vence ' + SEMANA_LONGA[dataDe(x.venc).getDay()] + ', ' + porExtensoData(x.venc)), c: x.centavos, ic: pnIcone(x.c.nome) }); });
-    abertos('peguei').filter(function (e) { return !e.prometida || e.prometida <= n.ciclo.ate; }).forEach(function (e) {
-      sai.push({ nome: e.pessoa, sub: 'você pegou emprestado' + (e.prometida ? ' · combinou ' + porExtensoData(e.prometida) : ''), c: falta(e), ic: pnIniciais(e.pessoa) });
-    });
-    if (sai.length) vemHtml += '<div class="pv-el-sub">Ainda vai sair</div>' + sai.map(function (x) { return lin(x.ic, x.nome, esc(x.sub), '−' + dinheiro(x.c)); }).join('');
     const rec = abertos('emprestei');
     if (rec.length) {
       vemHtml += '<div class="pv-el-sub">A receber <em>fora do que sobrou</em></div>' + rec.map(function (e) {
@@ -4100,13 +4096,35 @@ function cartaoEntrouPainel(P, vem, n) {
       }).join('');
     }
   }
-  // "Entrou" só ganha o subtítulo quando há o que ainda vem embaixo dele (senão repetiria o título)
-  if (vemHtml) html = '<div class="pv-el-sub">Entrou</div>' + html + vemHtml;
-  const tit = vemHtml ? 'Entrou, e o que ainda vem' : 'Entrou';
-  return '<section class="bloco pv-entrou" aria-label="' + tit + '"><div class="pn-cab"><h2 class="pn-titulo">' + tit + '</h2>' +
-    '<small class="pv-cab-dir">' + esc(P.nome) + '</small></div><div class="pv-el-lista">' + html + '</div></section>';
+  return '<div class="pv-el-lista">' + html + vemHtml + '</div>';
 }
 
+/** v107 · A aba Saiu: as categorias do paraOndeEntre, da maior para a menor, com o tracinho do período anterior. Tocar filtra a lista. */
+function categoriasDoPainel(P) {
+  const ant = anteriorPainel(P), A = ant.A, C = comparaPainel(P, A), g = C.g, ga = C.antes ? C.antes.g : { total: 0, emocao: 0, lista: [], por: {} };
+  const max = Math.max(g.lista.length ? g.lista[0].centavos : 1, 1);
+  const linhas = g.lista.map(function (c) {
+    const on = !!pnCat && pnCat.toLowerCase() === c.nome.toLowerCase();
+    const antes = C.antes ? (ga.por[c.nome.toLowerCase()] || { centavos: 0 }).centavos : null;
+    const sub = c.emocao === c.centavos ? 'gosto' : c.emocao ? 'gosto ' + dinheiro(c.emocao) : '';
+    return '<button type="button" class="pv-cat' + (on ? ' activo' : '') + '" data-acao="pn-cat" data-ref="' + esc(c.nome) + '" aria-pressed="' + on + '" data-centavos="' + c.centavos + '"' +
+      ' aria-label="' + esc(c.nome + ': ' + dinheiro(c.centavos) + (antes !== null ? '; ' + (A.comp || A.passado) + ', ' + dinheiro(antes) : '') + '. Ver os lançamentos') + '">' +
+      pnIcone(c.nome) +
+      '<span class="pv-cat-nome"><b>' + esc(c.nome) + '</b><small>' + c.vezes + (c.vezes === 1 ? ' vez' : ' vezes') + (sub ? ' · ' + sub : '') + '</small></span>' +
+      '<span class="pv-cat-valor"><b>' + dinheiro(c.centavos) + '</b></span>' +
+      '<span class="pn-trilho pv-trilho" aria-hidden="true"><span class="pn-b-nec" style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></span>' +
+        '<span class="pn-b-emo" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></span>' +
+        (antes ? '<i class="pv-tique" style="left:' + Math.min(100, antes * 100 / max).toFixed(1) + '%"></i>' : '') + '</span>' +
+    '</button>';
+  }).join('');
+  const sumiram = C.antes ? ga.lista.filter(function (c) { return !g.por[c.nome.toLowerCase()]; }) : [];
+  const legenda = g.total ? '<div class="pn-legenda pv-leg-onde">' + (C.antes ? '<span><i class="l-tique"></i>' + esc(A.comp || A.passado) + '</span>' : '') +
+    '<span><i class="l-emo"></i><span>Por gosto</span>&nbsp;' + dinheiro(g.emocao) + ' (' + Math.round(g.emocao * 100 / g.total) + '%)</span></div>' : '';
+  return custoDeTrabalhoPainel(g) + (linhas ? '<div class="pv-cats">' + linhas + '</div>' + legenda +
+      (sumiram.length ? '<p class="pn-sumiu">' + esc(A.naPassado) + ' também teve, e agora não: ' +
+        sumiram.map(function (c) { return '<span class="pv-nw">' + esc(c.nome) + ' ' + dinheiro(c.centavos) + '</span>'; }).join(' · ') + '</p>' : '')
+    : '<p class="pn-vazio">Nenhum gasto ' + (pnDesloca === 0 ? P.este : P.esse) + '. Quando lançar, ele aparece aqui, separado por categoria.</p>');
+}
 function telaPainel(n) {
   n = n || calc();
   if (pnPeriodo === 'ciclo' && !cicloLigado()) pnPeriodo = 'mes';
@@ -4152,43 +4170,7 @@ function telaPainel(n) {
       '<div class="pd-graf" id="pd-g1" role="img" aria-label="' + (doCalc ? 'O dinheiro do período, dia a dia, e a previsão até o fim' : 'Entrou menos saiu, somado dia a dia') + '"><div class="pd-svg"></div><div class="pv-dica" role="status" aria-live="polite"></div></div></section>' +
       pdPorDia(P, doCalc, n) + '</div>' +
     '<div class="pd-tres">' + (doCalc ? pdContas(n) : pdEntradas(P, C.entrou)) + pdOnde(P, g) + pdMeses(P, doCalc, p) + '</div>';
-  // ── o que já entrou e saiu, com a comparação (era o alto do Painel até a v102) ──
-  const ateHoje = '<section class="bloco pd-ate" aria-label="Entrou e saiu"><p class="pn-janela">Somando <b>' + esc(janelaEscrita(P.de, P.ate)) + '</b></p>' +
-      '<div class="v2-dois pv-dois' + (vai ? ' tres' : '') + '">' +
-        '<div><span>Entrou</span><b data-centavos="' + C.entrou + '">' + (C.entrou ? '+' : '') + dinheiro(C.entrou) + '</b></div>' +
-        '<div><span>Saiu</span><b class="pv-saiu" data-centavos="' + C.saiu + '">' + (C.saiu ? '−' : '') + dinheiro(C.saiu) + '</b></div>' +
-        '<div><span>Sobrou</span><b class="pv-numero" data-centavos="' + C.sobrou + '">' + (C.sobrou < 0 ? '−' : '') + dinheiro(Math.abs(C.sobrou)) + '</b></div>' +
-        (vai ? '<div class="pv-vem"><span>Ainda vai sair</span><b data-centavos="' + vai + '">−' + dinheiro(vai) + '</b></div>' : '') +
-      '</div>' + (doCalc && comp ? '<p class="frase pv-comp">' + comp + '</p>' : '') + '</section>';
-
-  // ── 2. para onde foi: as categorias do paraOndeEntre, com o tracinho do período anterior ──
-  const max = Math.max(g.lista.length ? g.lista[0].centavos : 1, 1);
-  const linhas = g.lista.map(function (c) {
-    const on = !!pnCat && pnCat.toLowerCase() === c.nome.toLowerCase();
-    const antes = C.antes ? (ga.por[c.nome.toLowerCase()] || { centavos: 0 }).centavos : null;
-    const sub = c.emocao === c.centavos ? 'gosto' : c.emocao ? 'gosto ' + dinheiro(c.emocao) : '';
-    return '<button type="button" class="pv-cat' + (on ? ' activo' : '') + '" data-acao="pn-cat" data-ref="' + esc(c.nome) + '" aria-pressed="' + on + '" data-centavos="' + c.centavos + '"' +
-      ' aria-label="' + esc(c.nome + ': ' + dinheiro(c.centavos) + (antes !== null ? '; ' + (A.comp || A.passado) + ', ' + dinheiro(antes) : '') + '. Ver os lançamentos') + '">' +
-      pnIcone(c.nome) +
-      '<span class="pv-cat-nome"><b>' + esc(c.nome) + '</b><small>' + c.vezes + (c.vezes === 1 ? ' vez' : ' vezes') + (sub ? ' · ' + sub : '') + '</small></span>' +
-      '<span class="pv-cat-valor"><b>' + dinheiro(c.centavos) + '</b></span>' +
-      '<span class="pn-trilho pv-trilho" aria-hidden="true"><span class="pn-b-nec" style="width:' + ((c.centavos - c.emocao) * 100 / max).toFixed(1) + '%"></span>' +
-        '<span class="pn-b-emo" style="width:' + (c.emocao * 100 / max).toFixed(1) + '%"></span>' +
-        (antes ? '<i class="pv-tique" style="left:' + Math.min(100, antes * 100 / max).toFixed(1) + '%"></i>' : '') + '</span>' +
-    '</button>';
-  }).join('');
-  const sumiram = C.antes ? ga.lista.filter(function (c) { return !g.por[c.nome.toLowerCase()]; }) : [];
-  const legenda = g.total ? '<div class="pn-legenda pv-leg-onde">' + (C.antes ? '<span><i class="l-tique"></i>' + esc(A.comp || A.passado) + '</span>' : '') +
-    '<span><i class="l-emo"></i><span>Por gosto</span>&nbsp;' + dinheiro(g.emocao) + ' (' + Math.round(g.emocao * 100 / g.total) + '%)</span></div>' : '';
-  const onde = '<section class="bloco pv-onde" id="pv-onde" aria-label="Para onde foi, categoria por categoria"><div class="pn-cab"><h2 class="pn-titulo">Categoria por categoria</h2>' + legenda + '</div>' +
-    custoDeTrabalhoPainel(g) +
-    (linhas ? '<div class="pv-cats">' + linhas + '</div>' +
-      (sumiram.length ? '<p class="pn-sumiu">' + esc(A.naPassado) + ' também teve, e agora não: ' +
-        sumiram.map(function (c) { return '<span class="pv-nw">' + esc(c.nome) + ' ' + dinheiro(c.centavos) + '</span>'; }).join(' · ') + '</p>' : '')
-      : '<p class="pn-vazio">Nenhum gasto ' + (atual ? P.este : P.esse) + '. Quando lançar, ele aparece aqui, separado por categoria.</p>') +
-    '</section>';
-
-  // ── 3. tudo do período, dia a dia ──
+  // ── 2. tudo do período, num cartão só (v107) ──
   const ano = P.ate.slice(0, 4), semCat = lancamentosVistos().filter(function (l) {
     return l.tipo === 'saida' && (l.data.slice(0, 4) === ano || (l.data >= P.de && l.data <= P.ate)) && categoriaDaLinha(l) === 'Sem categoria';
   }).sort(function (a, b) { return a.data < b.data ? 1 : -1; }), quando = semCat.some(function (l) { return l.data.slice(0, 4) !== ano; }) ? 'Neste período' : 'Em ' + ano;
@@ -4196,12 +4178,12 @@ function telaPainel(n) {
     '<span>' + (semCat.length === 1 ? quando + ' falta categoria em 1 lançamento: ' : quando + ' faltam categorias em ' + semCat.length + ' lançamentos. O mais novo: ') +
     '<b>"' + esc(String(semCat[0].nota || 'sem nome').trim()) + '", ' + porExtensoData(semCat[0].data) + ', ' + semQuebra(dinheiro(semCat[0].centavos)) + '</b></span><span class="pv-aviso-ir">Pôr categoria ›</span></button>' : '';
   const titLanc = 'Tudo ' + (pnPeriodo === 'mes' ? 'de ' + nomeDoMesComAno(mesDe(P.de)) : pnPeriodo === 'ano' ? 'de ' + P.nome
-    : pnPeriodo === 'ciclo' ? (atual ? 'desde o salário' : 'de ' + P.nome) : pnPeriodo === 'semana' ? (atual ? 'desta semana' : 'de ' + P.nome) : P.nome.charAt(0).toLowerCase() + P.nome.slice(1)) + ', linha a linha';
+    : pnPeriodo === 'ciclo' ? (atual ? 'desde o salário' : 'de ' + P.nome) : pnPeriodo === 'semana' ? (atual ? 'desta semana' : 'de ' + P.nome) : P.nome.charAt(0).toLowerCase() + P.nome.slice(1));
   const lanc = '<section class="bloco pv-lanc" id="pv-lanc" aria-label="Lançamentos"><div class="pn-cab"><h2 class="pn-titulo">' + esc(titLanc) + '</h2></div>' +
     '<input type="search" id="busca" class="busca" value="' + esc(buscaTexto) + '" placeholder="Buscar em todo o histórico" autocomplete="off" aria-label="Buscar lançamentos por nome ou valor">' +
-    aviso + '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div></section>';
+    aviso + '<div id="pv-lanc-corpo">' + corpoLancamentos() + '</div>' + (doCalc && comp ? '<p class="pv-comp">' + comp + '</p>' : '') + '</section>';
 
-  return '<div class="pn pv pv87 pd"><div class="pd-olhada">' + topo + heroi + '</div>' + cartaoMercado(P) + ateHoje + '<div class="pv-meio">' + onde + cartaoEntrouPainel(P, doCalc, n) + '</div>' + passosPainel(P) + lanc + '</div>';
+  return '<div class="pn pv pv87 pd"><div class="pd-olhada">' + topo + heroi + '</div>' + passosPainel(P) + lanc + cartaoMercado(P) + '</div>';
 }
 
 /* v52, 16/11: as METAS (lente Richard Thaler, contabilidade mental: cada caixinha com o seu teto).
@@ -4459,23 +4441,34 @@ function ritmoPainel(P, A, atual, dentro, semAntes) {
 
 function telaContas(n) {
   const mes = n.mes, h = hoje();
-  const vistas = contasVistas().filter(function (c) { return contaValeNoMes(c, mesDaContaNoCiclo(c)); });
-  // Com o ciclo, a ordem é a do vencimento DENTRO do ciclo: o aluguel do dia 5 de dezembro
-  // vem depois da luz de 15 de novembro, não antes.
-  const vencNoCiclo = function (c) { return vencimentoEm(c, mesDaContaNoCiclo(c)); };
+  /* v107: a lista é feita de VENCIMENTOS dentro do período, como o "Falta pagar" (contasDoCiclo), e não de uma linha por conta.
+     Num período que pega dois dias 5, a conta paga escondia a seguinte ("falta 900" com "Tudo pago" embaixo); no semanal, a mesma
+     conta saía em dois grupos. A que só vence depois vai para o grupo dela, para continuar editável. */
+  const ci = cicloDe(h), atrasadas = contasAtrasadas(), ocorre = [], depois = [];
+  contasVistas().forEach(function (c) {
+    if (!cicloLigado()) { if (contaValeNoMes(c, mesDe(h))) ocorre.push({ c: c, mes: mesDe(h) }); return; }
+    const ms = mesDe(ci.de) === mesDe(ci.ate) ? [mesDe(ci.de)] : [mesDe(ci.de), mesDe(ci.ate)];
+    const no = ms.filter(function (m) { const v = vencimentoEm(c, m); return contaValeNoMes(c, m) && v >= ci.de && v <= ci.ate; });
+    no.forEach(function (m) { ocorre.push({ c: c, mes: m }); });
+    if (no.length || atrasadas.some(function (x) { return x.conta.id === c.id; })) return;
+    const m = vencimentoEm(c, mesDe(ci.ate)) > ci.ate ? mesDe(ci.ate) : mesSeguinte(mesDe(ci.ate));
+    if (contaValeNoMes(c, m)) depois.push({ c: c, mes: m, depois: true });
+  });
   // v65 (25/11, a análise do vídeo dele): o que falta pagar vem primeiro; as pagas descem e recolhem.
-  const quitadaJa = function (c) { return faltaDaConta(c, mesDaContaNoCiclo(c)) === 0 ? 1 : 0; };
-  const ordenadas = vistas.slice().sort(function (a, b) {
+  const quitadaJa = function (x) { return faltaDaConta(x.c, x.mes) === 0 ? 1 : 0; };
+  const ordenadas = ocorre.concat(depois).sort(function (a, b) {
     if (quitadaJa(a) !== quitadaJa(b)) return quitadaJa(a) - quitadaJa(b);
-    return cicloLigado() ? (vencNoCiclo(a) < vencNoCiclo(b) ? -1 : vencNoCiclo(a) > vencNoCiclo(b) ? 1 : 0) : a.dia - b.dia; });
-  let linhas = '', linhasPagas = '';
+    const va = vencimentoEm(a.c, a.mes), vb = vencimentoEm(b.c, b.mes);
+    return cicloLigado() ? (va < vb ? -1 : va > vb ? 1 : 0) : a.c.dia - b.c.dia; });
+  let linhas = '', linhasPagas = '', linhasDepois = '';
   /* 04/11: cada conta com o ícone dela, o prazo dito como prazo ("em 4 dias") e o
      "Paguei" debaixo do valor, à direita. Antes o botão flutuava no meio da linha e o
      quadradinho parecia uma caixa a marcar. Paga, o ícone vira o visto. */
-  for (const c of ordenadas) {
+  for (const x of ordenadas) {
+    const c = x.c;
     // Na vista do dono, igual à v35. No Total e na vista de quem paga o resto, "paga" é
     // faltaDaConta = 0: a conta só fecha quando as duas partes estão pagas.
-    const mes = mesDaContaNoCiclo(c);
+    const mes = x.mes;
     const papel = papelNaVista(c), pago = c.pagos && c.pagos[mes];
     const quitada = faltaDaConta(c, mes) === 0;
     const venc = mes + '-' + p2(Math.min(c.dia, diasNoMes(mes)));
@@ -4497,10 +4490,10 @@ function telaContas(n) {
       centavos: valor,
       classes: 'conta-linha ' + (atrasada ? 'atrasada ' : '') + (quitada ? 'fraca recolhida' : '')
     });
-    if (quitada) linhasPagas += html; else linhas += html;
+    if (quitada) linhasPagas += html; else if (x.depois) linhasDepois += html; else linhas += html;
   }
 
-  const atrasadas = contasAtrasadas(), jaTemBotao = {};
+  const jaTemBotao = {};
   // Só a mais antiga de cada conta pode ser dispensada: dispensar move o `desde`, e numa
   // mais nova levaria junto as anteriores sem ninguém ter pedido.
   const linhasAtrasadas = atrasadas.map(function (x) {
@@ -4520,7 +4513,8 @@ function telaContas(n) {
   }).join('');
 
   // 07/11: no computador, a próxima conta ao lado da faixa azul, como no Início.
-  const doCiclo = contasDoCiclo(), prox = doCiclo[0];
+  // v107: a que venceu há mais tempo vem primeiro, também a de antes do salário (o cartão dizia Energia com o Aluguel mais atrasado)
+  const doCiclo = contasDoCiclo(), velha = atrasadas[0], prox = velha ? { c: velha.conta, mes: velha.mes, venc: velha.venc, centavos: velha.centavos } : doCiclo[0];
   let proxHtml = '';
   if (prox) {
     const dd = diasEntre(h, prox.venc);
@@ -4535,8 +4529,8 @@ function telaContas(n) {
       '<span class="rotulo">Falta pagar</span>' +
       '<div class="numero-grande" data-falta-pagar="' + n.contasFalta + '">' + numeroGrande(n.contasFalta) + '</div>' +
       linhaDividas(n) +
-      '<p class="frase">' + doCiclo.length + ' de ' + vistas.length + ' contas por pagar ' + (cicloLigado() ? 'até ' + dataCurta(n.ciclo.ate) : 'este mês') + '.' +
-        (atrasadas.length === 1 ? (cicloLigado() ? ' E 1 de antes do salário.' : ' E 1 de mês passado.') : atrasadas.length ? ' E ' + atrasadas.length + (cicloLigado() ? ' de antes do salário.' : ' de meses passados.') : '') + '</p>' +
+      '<p class="frase">' + (ocorre.length ? doCiclo.length + ' de ' + ocorre.length + ' contas' : 'Nenhuma conta') + ' por pagar ' + (cicloLigado() ? 'até ' + dataCurta(n.ciclo.ate) : 'este mês') + '.' +
+        (atrasadas.length === 1 ? (cicloLigado() ? ' Mais 1 vencida antes.' : ' Mais 1 de mês passado.') : atrasadas.length ? ' Mais ' + atrasadas.length + (cicloLigado() ? ' vencidas antes.' : ' de meses passados.') : '') + '</p>' +
       reguaDasContas(mes) +
     '</section>' +
     cartaoSugestao() +   // v82 (L2.2)
@@ -4550,11 +4544,12 @@ function telaContas(n) {
       //    3 cartões de ~115 px e o nome caindo letra por letra.
       // Agora as vencidas antes, as do mês e as pagas são grupos da mesma lista, cada um com o seu título (que nunca
       // fica sozinho no fim de uma página, a mesma regra do título de dia).
-      (linhas || linhasPagas || linhasAtrasadas ? (linhas || linhasAtrasadas ? '' : '<p class="vazio">Tudo pago este mês.</p>') +
+      (linhas || linhasPagas || linhasAtrasadas || linhasDepois ? (linhas || linhasAtrasadas || !linhasPagas ? '' : '<p class="vazio">Tudo pago ' + (cicloLigado() ? 'neste período' : 'este mês') + '.</p>') +
         '<div class="lista-pag grade-cartoes">' +
-        (linhasAtrasadas ? '<h3 class="c-pagas-tit c-atras-tit">' + (cicloLigado() ? 'Venceram antes do salário' : 'De meses passados') + '</h3>' + linhasAtrasadas +
+        (linhasAtrasadas ? '<h3 class="c-pagas-tit c-atras-tit">' + (cicloLigado() ? 'Venceram antes do ' + nomeDoPagamento() : 'De meses passados') + '</h3>' + linhasAtrasadas +
           (linhas ? '<h3 class="c-pagas-tit">' + (cicloLigado() ? 'Deste período' : 'Deste mês') + '</h3>' : '') : '') +
         linhas +
+        (linhasDepois ? '<h3 class="c-pagas-tit">Depois deste período</h3>' + linhasDepois : '') +
         (linhasPagas ? '<h3 class="c-pagas-tit">Já pagas</h3>' + linhasPagas : '') + '</div>'
         : '<p class="vazio">Nenhuma conta fixa cadastrada. Comece pelas que se repetem todo mês: aluguel, luz, água, internet.</p>') +
     '</section>' + ladoDeContas() + '</div>';   // v82: L2.1 e L2.4 (Vai entrar, Cartões, Mais adiante e Metas)
@@ -4655,7 +4650,8 @@ function acertoDoCasal(mes) {
 function telaCasa(n, corpo) {
   const mes = mesDe(hoje()), de = mes + '-01', h = hoje();
   // (a) a casa no mês: a vista Total, lida do resumoEntre
-  const r = naVista('todos', function () { return resumoEntre(de, h); }), sob = r.entradas - r.saidas;
+  // v107: no dia 1, "de 1 até hoje" virava a conta de UM dia, que deixa a conta fixa de fora, e a Casa discordava do Início
+  const r = naVista('todos', function () { return resumoEntre(de, h === de ? somaDias(h, 1) : h); }), sob = r.entradas - r.saidas;
   const topo = '<section class="bloco he casa-topo">' +
     '<span class="rotulo">A casa em ' + nomeDoMes(mes) + '</span>' +
     '<div class="numero-grande">' + (sob < 0 ? '−' : sob > 0 ? '+' : '') + numeroGrande(Math.abs(sob)) + '</div>' +
@@ -4675,7 +4671,7 @@ function telaCasa(n, corpo) {
   const lista = carteiras();
   const quem = '<section class="bloco casa-quem"><h2 class="titulo-cartao">Quem é da casa</h2>' +
     (haContas() && lista.length ? lista.map(function (c) {
-        const rc = naVista(c.id, function () { return resumoEntre(de, h); });
+        const rc = naVista(c.id, function () { return resumoEntre(de, h === de ? somaDias(h, 1) : h); });
         return '<div class="pv-pessoa"><span class="pv-sigla">' + esc(siglaDe(c.nome)) + '</span>' +
           '<span class="pv-nome"><b>' + esc(c.nome) + '</b><small>' + (c.id === minhaVaga() ? 'você' : c.privada ? 'só a dona vê' : 'da casa') + '</small></span>' +
           '<span class="pv-num"><small>Entrou</small><b>' + dinheiro(rc.entradas) + '</b></span><span class="pv-num"><small>Saiu</small><b>' + dinheiro(rc.saidas) + '</b></span></div>';
@@ -5042,12 +5038,12 @@ function ajustesAparelho() {
   }).join('') + '</div>';
   return blocoAjuste('Este aparelho',
     '<div class="ajuste ajuste-aparencia"><div class="ajuste-texto">Aparência<small>' + (tema === 'claro' ? 'Claro, a qualquer hora.' : 'Escuro, a qualquer hora.') + '</small></div>' + aparencia + '</div>' +
-    linhaAjuste('Esconder os valores', 'Para abrir o app na rua. Tocar no anel do Vero faz o mesmo.', botao('ocultar', '', S.config.oculto ? 'Mostrar' : 'Esconder')) +
+    linhaAjuste('Esconder os valores', 'Para abrir o app na rua. Tocar no olho, no alto da tela, faz o mesmo.', botao('ocultar', '', S.config.oculto ? 'Mostrar' : 'Esconder')) +
     // v81 (revisão de 05/12): a madrugada é escolha da pessoa e pode ser mudada aqui, não só na pergunta única.
     linhaAjuste('Lançar como ontem até as 5h', S.config.madrugada === 'sim' ? 'Ligado: das 0h às 5h o lançamento vai com a data de ontem.' : 'Desligado: a data é sempre a de hoje.',
       botao('madrugada-mudar', '', S.config.madrugada === 'sim' ? 'Desligar' : 'Ligar', S.config.madrugada !== 'sim')) +
     // v81 (L1.4): o microfone não liga sozinho. Quem quiser, liga aqui (desligado de fábrica).
-    (reconhecedor() ? linhaAjuste('Abrir a folha ouvindo', S.config.ouvirAoAbrir ? 'Ligado: ao tocar no +, o microfone já começa a ouvir.' : 'Desligado: o microfone só ouve quando você toca nele.',
+    (reconhecedor() ? linhaAjuste('Começar a ouvir sozinho', S.config.ouvirAoAbrir ? 'Ligado: ao tocar no +, o microfone já começa a ouvir.' : 'Desligado: o microfone só ouve quando você toca nele.',
       botao('ouvir-ao-abrir', '', S.config.ouvirAoAbrir ? 'Desligar' : 'Ligar', !S.config.ouvirAoAbrir)) : '') +
     instalar +
     linhaAjuste('Versão ' + VERSAO, 'A versão nova costuma chegar sozinha.', botao('atualizar', '', 'Atualizar')));
@@ -5500,7 +5496,7 @@ function resumoDaNoite() {
   if (dia < per.de) return frase + ' Hoje começa ' + (oPeriodo() === 'o mês' ? 'um mês novo' : 'um período novo') + '.';
   const perR = resumoEntre(per.de, per.ate);
   const est = estadoDoDia(ficou, perR.entradas - perR.saidas, diasAteFimDoPeriodo(), rendaJaEntrou(perR));
-  if (est && est.estado === 'recuperacao') return 'Bom dia de caixa (+' + curto(ficou) + '), mas ' + oPeriodo() + ' ainda está ' + curto(est.deficit) + ' abaixo de zero: segure os extras até zerar.';
+  if (est && est.estado === 'recuperacao') return quando + ' entrou mais do que saiu, e isso já ajuda ' + oPeriodo() + '.';
   if (est && est.estado === 'contencao') return frase + ' Para empatar ' + oPeriodo() + ': ' + curto(est.metaDia) + ' por dia ' + ateOFimDoPeriodo() + '.';
   return frase + (extra ? ' ' + extra : '');
 }
@@ -5528,7 +5524,7 @@ function conversaCartao() {
     '<p class="fala-vero' + (noite ? ' noite' : '') + '" data-acao="perguntar">' +
       (noite ? '<small class="fala-quando">Resumo da noite</small>' + valorInteiro(esc(noite)) : valorInteiro(esc(fala))) + '</p>' +
     '<div class="conversa-campo">' +
-      '<input type="text" id="ia-inicio" maxlength="500" autocomplete="off" placeholder="Pergunte ao Vero" aria-label="Sua pergunta ao Vero" value="' + esc(perguntaPendente) + '">' +
+      '<input type="text" id="ia-inicio" maxlength="500" autocomplete="off" placeholder="Pergunte aqui" aria-label="Sua pergunta ao Vero" value="' + esc(perguntaPendente) + '">' +
       (reconhecedor() ? '<button class="btn microfone" data-acao="ia-ouvir" aria-label="Falar a pergunta"><svg class="traco" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : '') +
       '<button class="btn acento" data-acao="ia-enviar">Perguntar</button>' +
     '</div>' +
@@ -6016,7 +6012,7 @@ function responderEConta(sim) {
   aplicarOnde(l);
   lancouAgora = l.id; S.config.dicaVista = true;
   guardar(); fecharFolhas();
-  pnDesloca = 0; pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PASSO; buscaTexto = '';
+  pnDesloca = 0; pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PRIMEIRO; buscaTexto = '';
   desenhar();
   oferecerDesfazer(c.nome + ' pago' + (dia === hoje() ? '' : ' em ' + porExtensoData(dia)) + ': ' + dinheiro(centavos), function () {
     marcarPago(c.id, mes, null);
@@ -6056,7 +6052,7 @@ function lancar(tipo, semPerguntar) {
   guardar();
   fecharFolhas();
   // O lançamento novo é de hoje: a tela volta ao período corrente, sem filtro, para ele aparecer.
-  pnDesloca = 0; pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PASSO;
+  pnDesloca = 0; pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PRIMEIRO;
   buscaTexto = '';
   desenhar();
   // Lançado para a outra pessoa, não aparece nesta tela: o aviso diz para onde foi.
@@ -8022,24 +8018,24 @@ document.addEventListener('click', function (ev) {
   switch (b.dataset.acao) {
     case 'lancar':          return abrirLancar();
     case 'e-conta':         return responderEConta(ref === 'sim');   // v106
-    case 'pn-periodo':      pnPeriodo = ref; pnDesloca = 0; pnMostra = PN_PASSO; return desenhar();
-    case 'pn-volta':        if (!podeVoltarPainel()) return; pnDesloca--; pnMostra = PN_PASSO; return desenhar();
-    case 'pn-avanca':       pnDesloca = Math.min(0, pnDesloca + 1); pnMostra = PN_PASSO; return desenhar();
+    case 'pn-periodo':      pnPeriodo = ref; pnDesloca = 0; pnMostra = PN_PRIMEIRO; return desenhar();
+    case 'pn-volta':        if (!podeVoltarPainel()) return; pnDesloca--; pnMostra = PN_PRIMEIRO; return desenhar();
+    case 'pn-avanca':       pnDesloca = Math.min(0, pnDesloca + 1); pnMostra = PN_PRIMEIRO; return desenhar();
     // v80: tocar numa categoria de "Para onde foi" filtra os lançamentos (tocar de novo tira o filtro)
     case 'pn-cat':
       pnCat = pnCat.toLowerCase() === String(ref).toLowerCase() ? '' : ref;
-      pnMostra = PN_PASSO;
+      pnMostra = PN_PRIMEIRO;
       desenhar();
       if (pnCat) { const l = document.getElementById('pv-lanc'); if (l && l.scrollIntoView) l.scrollIntoView({ block: 'start' }); }
       return;
-    case 'pn-tipo':         pnTipo = ref; pnMostra = PN_PASSO; return pintarLancamentos();
-    case 'pn-sem-cat':      pnCat = ''; pnMostra = PN_PASSO; return desenhar();
+    case 'pn-tipo':         pnTipo = ref; pnMostra = PN_PRIMEIRO; return pintarLancamentos();
+    case 'pn-sem-cat':      pnCat = ''; pnMostra = PN_PRIMEIRO; return desenhar();
     // v80 (revisão): "Nada em Transporte · 8 em todo o histórico": o toque tira a categoria e o Entrou/Saiu
-    case 'pn-sem-filtro':   pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PASSO; return desenhar();
+    case 'pn-sem-filtro':   pnCat = ''; pnTipo = 'todos'; pnMostra = PN_PRIMEIRO; return desenhar();
     // v80 (revisão): "Mês a mês" desce ao mês no Painel; "Dia a dia" abre o dia no Início ("Outro dia"),
     // que é onde o Dia mora desde a v80 (o Painel não tem o período Dia).
     case 'pn-descer-mes': {
-      pnPeriodo = 'mes'; pnDesloca = deslocaAte('mes', ref); pnMostra = PN_PASSO;
+      pnPeriodo = 'mes'; pnDesloca = deslocaAte('mes', ref); pnMostra = PN_PRIMEIRO;
       desenhar();
       const m = document.querySelector('main'); if (m) m.scrollTop = 0;
       return window.scrollTo(0, 0);
@@ -8209,7 +8205,6 @@ document.addEventListener('click', function (ev) {
       inicioVista = ref === hoje() ? 'hoje' : 'dia';
       inicioDia = ref;
       desenhar();
-      if (!(telaUnica && telaUnica.matches)) { const d = document.querySelector('.v2-periodo'); if (d && d.scrollIntoView) return d.scrollIntoView({ block: 'start' }); }
       return window.scrollTo(0, 0);
     case 'inicio-abrir-dia':
       inicioVista = ref === hoje() ? 'hoje' : 'dia';
@@ -8227,14 +8222,14 @@ document.addEventListener('click', function (ev) {
        Revisão de 04/12: no período que CONTÉM o dia aberto no Início. Em "Outro dia" de um mês passado,
        abria o mês corrente, vazio. O "Mais N destinos" (ver-destinos) leva ao mesmo período, sem filtro. */
     case 'ver-destino-mes':   // v105: no Início, a lista é sempre do mês corrente, qualquer que seja o dia aberto
-      pnPeriodo = periodoPadraoPainel(); pnDesloca = 0; pnCat = ref; pnTipo = 'todos'; buscaTexto = ''; pnMostra = PN_PASSO; rolarPara = 'pv-lanc';
+      pnPeriodo = periodoPadraoPainel(); pnDesloca = 0; pnCat = ref; pnTipo = 'todos'; buscaTexto = ''; pnMostra = PN_PRIMEIRO; rolarPara = 'pv-lanc';
       location.hash = '#/painel'; return;
     case 'ver-destino':
     case 'ver-destinos': {
       const dia = periodoInicio().de;
       pnPeriodo = periodoPadraoPainel(); pnDesloca = deslocaAte(pnPeriodo, dia);
-      pnCat = b.dataset.acao === 'ver-destino' ? ref : ''; pnTipo = 'todos'; buscaTexto = ''; pnMostra = PN_PASSO;
-      rolarPara = b.dataset.acao === 'ver-destino' ? 'pv-lanc' : 'pv-onde';
+      pnCat = b.dataset.acao === 'ver-destino' ? ref : ''; pnTipo = pnCat ? 'todos' : 'saiu'; buscaTexto = ''; pnMostra = PN_PRIMEIRO;
+      rolarPara = 'pv-lanc';
       if (b.tagName === 'A') ev.preventDefault();
       location.hash = '#/painel';
       return;
@@ -8253,7 +8248,7 @@ document.addEventListener('input', function (ev) {
   if (ev.target.closest && ev.target.closest('.folha')) { mexeuNaFolha = true; fecharPerguntaConta(); }   // v106
   if (ev.target.id === 'busca') {
     buscaTexto = ev.target.value;
-    pnMostra = PN_PASSO;
+    pnMostra = PN_PRIMEIRO;
     pintarLancamentos();
   } else if (ev.target.id === 'lancar-frase') {
     preencherDaFrase(ev.target.value);
@@ -8268,12 +8263,12 @@ document.addEventListener('change', function (ev) {
   if (ev.target.id === 'pn-desde') {
     const v = ev.target.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '') || v > hoje()) return;
-    S.config.pnDesde = v; pnDesloca = 0; pnMostra = PN_PASSO; guardar();
+    S.config.pnDesde = v; pnDesloca = 0; pnMostra = PN_PRIMEIRO; guardar();
     return desenhar();
   }
   // v80: a categoria escolhida na lista dos Lançamentos (a mesma que o toque em "Para onde foi" acende)
   if (ev.target.id === 'pv-cat-sel') {
-    pnCat = ev.target.value; pnMostra = PN_PASSO;
+    pnCat = ev.target.value; pnMostra = PN_PRIMEIRO;
     return desenhar();
   }
   if (ev.target.id === 'inicio-dia') {

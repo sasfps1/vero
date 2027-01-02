@@ -4469,3 +4469,43 @@ html:root:not([data-tema="claro"]) body #tela#tela#tela#tela#tela :is(.i5-mes, .
 #folha-lancar .lancar-e-conta .pergunta-botoes .btn { font-size: var(--letra-corpo, 1rem); padding-left: var(--u2); padding-right: var(--u2); }
 @media (min-width: 900px) { .lancar-e-conta p { line-height: 1.25; } .lancar-e-conta small { margin-top: 0; } #folha-lancar .lancar-e-conta .pergunta-botoes { margin-top: 8px; } #folha-lancar .lancar-e-conta .pergunta-botoes .btn { min-height: 44px; height: 44px; } }
 #lancar-confirmar[hidden] { display: none; } /* a pergunta ocupa o lugar dele */
+
+/* ── v107 · O DIA NO TOPO E O PAINEL CURTO (01/01/2027) ─────────────────────────────────────────────────────────── */
+html body #tela#tela#tela#tela .i5-hj { position: relative; padding-bottom: 0 !important; }
+html body #tela#tela#tela .i5-hj .n5 { margin: 0; }
+html body #tela#tela#tela .i5-hj .n5-m > .rotulo { display: inline-block; vertical-align: middle; } html body #tela#tela#tela .i5-hj .sig-btn { display: inline-grid; vertical-align: middle; margin: -14px 0 -14px -6px; color: var(--m2); font-size: 12px; } html body #tela .i5-hj .sig-btn::before { inset: 13px; border-color: var(--m3); }
+html body #tela .i5-hj .i5-volta { position: absolute; right: 8px; top: 4px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--mz); font: 600 14px Inter, sans-serif; cursor: pointer; z-index: 1; }
+html body #tela .i5-hj .i5-fora { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--m2); } .i5-fora b { color: var(--m1); font-weight: 650; }
+.i5-pes { display: grid; grid-template-columns: 1fr 1fr; margin: 12px -18px 0; border-top: 1px solid var(--mf); }
+html body #tela#tela .i5-pes > * { display: grid; gap: 2px; align-content: center; min-height: 56px; min-width: 0; padding: 6px 18px; margin: 0; border: 0; border-radius: 0; background: none; text-align: left; text-decoration: none; font-family: inherit; color: var(--m1); cursor: pointer; }
+html body #tela#tela .i5-pes > * + * { border-left: 1px solid var(--mf); }
+html body #tela#tela .i5-pes span { font-size: 13px; line-height: 1.3; font-weight: 500; color: var(--m2); }
+html body #tela#tela .i5-pes b { font-size: 15px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; color: var(--m1); white-space: nowrap; font-variant-numeric: tabular-nums; } html body #tela#tela .i5-pes b.i5-diz { color: var(--mz); }
+.i5-hj.cheio .n5-fs { gap: 8px 16px; flex-wrap: nowrap; } html body #tela#tela#tela .i5-hj.cheio .n5-f b { font-size: 16px; } html body #tela#tela#tela .i5-hj.cheio .n5 .n5-v { font-size: 36px; }
+.i5-hj.pulso { animation: i5-pulso .9s ease-out; } @keyframes i5-pulso { 0% { border-color: rgba(95, 227, 160, .6); } }
+@media (prefers-reduced-motion: reduce) { .i5-hj.pulso { animation: none; } }
+html body #tela .i5-cal .k5-v.topo { color: var(--mz); font-weight: 600; }
+/* para onde foi: a casa do Entrou e do Saiu do período */
+.i5-es2 { display: flex; gap: 32px; margin-bottom: 12px; } html body #tela .i5-es2 p { margin: 0; } .i5-es2 span { display: block; font-size: 13px; color: var(--m2); } .i5-es2 b { display: block; margin-top: 2px; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; color: var(--m1); font-variant-numeric: tabular-nums; } .i5-es2 b.e { color: var(--mv); }
+html body #tela .m5-onde .i5-barra { margin: 0; } html body #tela .m5-onde .i5-pe { margin: 8px 0 6px; }
+@media (max-width: 767px) { .i5-cal.cel .k5:has(> :nth-child(43)) { grid-auto-rows: 40px; } html body #tela .i5-cal.cel .k5:has(> :nth-child(43)) .k5-d { padding-top: 2px; padding-bottom: 2px; min-height: 40px; } }
+@media (min-width: 1180px) {
+  html body #tela#tela#tela .i5-hj .n5-m { display: grid; grid-template-columns: auto 1fr; align-items: center; } .i5-hj .n5-m > .numero-grande { grid-column: 1 / -1; }
+  .i5-pes { display: flex; justify-content: space-between; align-items: center; margin: auto 0 0; }
+  html body #tela#tela .i5-pes > * { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; } html body #tela#tela .i5-pes > * + * { border: 0; }
+  html body #tela#tela .i5-pes .i5-ir { color: var(--mz); font-size: 13px; font-weight: 600; } html body #tela#tela .i5-pes span { font-size: 14px; }
+  html body #tela#tela#tela .i5-dia .i5-rola { margin-top: 0; padding-top: 0; border-top: 0; }
+  html body #tela .i5-hj .i5-fora { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; }
+  html body #tela .i5-hj .i5-volta { left: 190px; right: auto; }
+}
+/* Painel: um cartão para tudo do período, e a notinha em uma linha */
+html body #tela#tela#tela .m5-linha { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 0; padding: 10px 18px; text-align: left; font-family: inherit; color: var(--tm-t1); cursor: pointer; } .m5-linha > svg { width: 20px; height: 20px; flex: none; color: var(--tm-azul-2); } .m5-linha > span { flex: 1; display: grid; gap: 2px; } .m5-linha b { font-size: 15px; font-weight: 650; } .m5-linha small { font-size: 13px; color: var(--tm-t2); }
+html body #tela .pv-lanc .pv-comp { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--tm-fio); font-size: 13px; line-height: 1.45; color: var(--tm-t2); }
+html body #tela#tela button.pv-el { width: 100%; border: 0; border-radius: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+html body #tela#tela#tela#tela .pv-lanc button.pv-el { min-height: 52px; } html body #tela#tela#tela#tela .pv-lanc .pv-el + .pv-el { border-top: 1px solid var(--tm-fio) !important; }
+html body #tela .m5-cobre { margin: 0 0 8px; font-size: 13px; line-height: 1.4; color: var(--m2); }
+/* tema claro: estas peças usavam a tinta da noite e sumiam no branco (pego pela claro-e-toque) */
+html[data-tema="claro"] body #tela#tela#tela .m5-linha, html[data-tema="claro"] body #tela#tela#tela .m5-linha b { color: #111214; } html[data-tema="claro"] body #tela#tela#tela .m5-linha small, html[data-tema="claro"] body #tela .pv-lanc .pv-comp { color: #4A4B50; } html[data-tema="claro"] body #tela#tela#tela .m5-linha > svg { color: #2745BE; }
+html[data-tema="claro"] body #tela .pv-lanc .pv-comp { border-top-color: rgba(17, 18, 20, .11); } html[data-tema="claro"] body #tela#tela#tela#tela .pv-lanc .pv-el + .pv-el { border-top-color: rgba(17, 18, 20, .11) !important; }
+/* "Internet celular" cortado virava "Internet ...", igual à outra conta: no celular o nome desce de linha */
+@media (max-width: 899px) { html body #tela#tela .conta-linha .titulo-editavel > span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; } }
